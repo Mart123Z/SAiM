@@ -1,5 +1,5 @@
 /* SAiM : l'application (interface, conversations, clés d'API, mode conversation). */
-import { samSVG, samState, startBlinking } from "./sam.js";
+import { samSVG, samState, startBlinking, setSamAnims, SAM_ANIMS } from "./sam.js?v=2";
 import { PROVIDERS, byId, detect, identify, listModels, chat, explain } from "./providers.js";
 import { Convs, Local, uidGen } from "./store.js";
 import { KB, SEMESTERS } from "./kb.js";
@@ -62,6 +62,7 @@ async function onUser(u) {
   S.user = u;
   S.prefs = Local.prefs(u.uid);
   KB.setSems(S.prefs.sems);
+  setSamAnims(S.prefs.anim);
   S.keys = Local.keys(u.uid);
   S.active = Local.active(u.uid);
   $$(".acct-name").forEach(x => x.textContent = u.name);
@@ -257,6 +258,7 @@ async function answer(opts = {}) {
   const node = samNode(Object.assign({}, a, { t: "" }), conv.msgs.length);
   const body = $(".m-body", node); body.classList.add("pending", "cursor"); body.textContent = "";
   $(".m-foot", node).hidden = true;
+  samState($(".who", node), "write");
   msgsEl.append(node); scrollDown(true);
   const ctl = new AbortController();
   S.busy = ctl; sendBtn.classList.add("busy"); setSam("think");
@@ -528,8 +530,24 @@ function setSem(n, box) {
 }
 function renderSems() { const box = $("#pref-sems"); box.replaceWith(Object.assign(semPicker(), { id: "pref-sems" })); }
 
+/* Animations de SAM : une version au choix pour chaque état */
+function renderAnims() {
+  const box = $("#anim-rows"); box.innerHTML = "";
+  Object.entries(SAM_ANIMS).forEach(([st, def]) => {
+    const prev = el("div", { class: "anim-prev", html: samSVG() });
+    const seg = el("div", { class: "anim-seg", role: "group", "aria-label": def.label });
+    Object.entries(def.v).forEach(([k, name]) => seg.append(el("button", { type: "button", "aria-pressed": String((S.prefs.anim || {})[st] === k), onclick: e => {
+      S.prefs.anim = Object.assign({ listen: "A", speak: "A", write: "A" }, S.prefs.anim, { [st]: k });
+      Local.setPrefs(S.user.uid, S.prefs); setSamAnims(S.prefs.anim);
+      $$("button", seg).forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+    } }, el("b", { text: k }), el("span", { text: name }))));
+    box.append(el("div", { class: "anim-row" }, prev, el("div", { class: "anim-txt" }, el("b", { text: def.label }), seg)));
+    samState(prev, st);
+  });
+}
 function renderPrefs() {
   renderSems();
+  renderAnims();
   $("#pref-eco").checked = !!S.prefs.eco; $("#pref-voice").checked = S.prefs.voice !== false; $("#pref-sync").checked = !!S.prefs.sync;
   const E = window.ECOSYSTEM || {};
   const eco = $("#eco-links"); if (!eco.childElementCount) [["Admifreeble", "Les cours, fiches, flashcards et QCM", E.admifreeble], ["Scrollib", "Réviser en scrollant, comme sur TikTok", E.scrollib], ["Mieseg", "Calculer ses moyennes", E.mieseg]]
