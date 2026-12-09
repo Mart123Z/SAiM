@@ -95,7 +95,10 @@ html.locked #app{visibility:hidden}
 .btn-new svg{width:18px;height:18px;fill:none;stroke:var(--bg);stroke-width:2;stroke-linecap:round}
 /* Nom de l’application : même traitement dans Admifreeble, Mieseg, SAiM et Scrollib */
 .brand{display:flex;align-items:center;gap:10px;font-family:var(--f-title);font-size:24px;font-weight:700;letter-spacing:-.01em;line-height:1.15;color:var(--ink)}
-.brand-logo{width:28px;height:28px;flex:none;border-radius:7px}
+/* Logo en trait seul, sans cadre, dégradé des trois applis (version claire en mode sombre) */
+.brand-logo{width:30px;height:30px;flex:none}
+.brand-logo .lg1{stop-color:#A3172C}.brand-logo .lg2{stop-color:#5B3FA0}.brand-logo .lg3{stop-color:#1F4E8C}
+@media (prefers-color-scheme:dark){.brand-logo .lg1{stop-color:#E4596D}.brand-logo .lg2{stop-color:#B9A4F2}.brand-logo .lg3{stop-color:#8DB4EE}}
 .model-pill{margin-left:auto;display:flex;align-items:center;gap:7px;max-width:52%;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 10px 7px 12px;font-size:13px;font-weight:600;color:var(--ink2)}
 .model-pill .lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .model-pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
