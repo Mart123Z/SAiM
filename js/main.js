@@ -64,6 +64,8 @@ async function onUser(u) {
   S.keys = Local.keys(u.uid);
   S.active = Local.active(u.uid);
   $$(".acct-name").forEach(x => x.textContent = u.name);
+  // Badge « Admin » à côté du nom, comme sur Admifreeble
+  if (u.isAdmin) $$(".acct-name").forEach(x => x.insertAdjacentHTML("beforeend", '<span class="adm-badge" title="Compte administrateur">Admin</span>'));
   $("#avatar").textContent = u.name.slice(0, 1);
   // Lecture Firebase : les 3 dernières conversations (toutes pour le compte admin) + clés si synchronisées
   try {
