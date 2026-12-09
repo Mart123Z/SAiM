@@ -1,6 +1,7 @@
 {
-  "name": "SAiM · SAM, ton assistant de révision",
+  "name": "SAiM",
   "short_name": "SAiM",
+  "description": "SAM, ton assistant de révision",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
