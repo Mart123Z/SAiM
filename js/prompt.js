@@ -57,11 +57,15 @@ flowchart TD
 - Choix pour un exercice : \`\`\`choix puis {"exercice":"résumé de l’exercice en quelques mots"}
 - Source : \`\`\`source puis {"ch":"eco-3","section":"La courbe IS"} — plusieurs : une liste [{…},{…}] ; ajoute "qcm":true pour proposer les QCM du chapitre.`;
 
-let catText = null;
+let catText = null, catKey = "";
 function catalogText() {
-  if (catText) return catText;
-  const C = KB.catalog; if (!C) return "";
-  catText = C.courses.map(c => {
+  const key = KB.sems.join(",");
+  if (catText != null && catKey === key) return catText;
+  if (!KB.catalog) return "";
+  catKey = key;
+  const list = KB.courses();
+  if (!list.length) return (catText = "(aucun cours n’est encore disponible pour ces semestres)");
+  catText = list.map(c => {
     const lines = c.chapters.map(ch => {
       const nq = (ch.qcm || []).reduce((a, x) => a + x.n, 0);
       return ch.id + " " + ch.title + (ch.title_fr ? " / " + ch.title_fr : "") + (nq ? " [QCM " + nq + "]" : "");
@@ -69,6 +73,13 @@ function catalogText() {
     return "# " + c.name + " (" + c.short + ", S" + (c.sem || 1) + ")\n" + lines.join("\n");
   }).join("\n");
   return catText;
+}
+
+const semLabel = () => { const s = KB.sems; return (s.length > 1 ? "des semestres " : "du semestre ") + s.map(n => "S" + n).join(", "); };
+function semesterRule() {
+  const all = KB.catalog ? KB.catalog.courses : [], avail = KB.sems.filter(n => all.some(c => (c.sem || 1) === n)), missing = KB.sems.filter(n => !avail.includes(n));
+  return `SEMESTRES CHOISIS PAR L’ÉLÈVE : ${KB.sems.map(n => "S" + n).join(", ")}. Le catalogue et les extraits ci-dessous ne contiennent que les cours ${semLabel()} : appuie-toi uniquement sur eux et ne cite pas de chapitre d’un autre semestre.` +
+    (missing.length ? ` Il n’y a pas encore de cours sur Admifreeble pour ${missing.map(n => "S" + n).join(", ")} : si l’élève demande une notion de ce semestre, dis-le simplement et aide-le quand même avec tes connaissances générales, sans inventer de lien ni de chapitre.` : "");
 }
 
 /* Chapitres déjà cités dans la conversation : favorisés dans la recherche. */
@@ -98,6 +109,7 @@ export function buildRequest(conv, opts) {
     `Tu es SAM, la mascotte de SAiM : un assistant de révision bienveillant, précis et pédagogue pour des étudiants (IÉSEG, Bachelor). Nous sommes le ${today}. L’élève s’appelle ${opts.name || "l’élève"}.`,
     ECO, RULES, TOOLS,
     voice ? `MODE CONVERSATION ORALE (activé) : l’élève te parle à voix haute et ta réponse est lue à voix haute. Réponds en 2 à 5 phrases naturelles, comme à l’oral, sans Markdown, sans LaTeX (dis les formules en mots), sans tableau ni bloc, sauf un bloc \`\`\`source au tout début si tu t’appuies sur un chapitre. Pour un exercice, pose la question du choix à l’oral (réponse, détail ou méthode ?).` : "",
+    semesterRule(),
     "CATALOGUE DES COURS D’ADMIFREEBLE (identifiant du chapitre, titre, [nombre de questions de QCM déjà disponibles]) :\n" + catalogText(),
     "EXTRAITS DES COURS LES PLUS PROCHES DE LA QUESTION :\n" + (ex || "(aucun extrait trouvé pour cette question)")
   ].filter(Boolean).join("\n\n");

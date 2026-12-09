@@ -55,7 +55,13 @@ export const Local = {
   setKeys: (uid, v) => LS.set("saim-keys-" + uid, v),
   active: uid => LS.get("saim-active-" + uid, null),
   setActive: (uid, v) => LS.set("saim-active-" + uid, v),
-  prefs: uid => Object.assign({ eco: false, voice: true, sync: false }, LS.get("saim-prefs-" + uid, {})),
+  prefs: uid => {
+    const p = Object.assign({ eco: false, voice: true, sync: false, sems: [1] }, LS.get("saim-prefs-" + uid, {}));
+    /* Semestres révisés (1 à 6, plusieurs possibles) ; au moins un. */
+    p.sems = [...new Set((Array.isArray(p.sems) ? p.sems : [1]).map(Number).filter(n => n >= 1 && n <= 6))].sort((a, b) => a - b);
+    if (!p.sems.length) p.sems = [1];
+    return p;
+  },
   setPrefs: (uid, v) => LS.set("saim-prefs-" + uid, v),
   forget(uid) { ["keys", "active", "prefs"].forEach(k => LS.del("saim-" + k + "-" + uid)); }
 };

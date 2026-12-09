@@ -2,7 +2,7 @@
 import { samSVG, samState, startBlinking } from "./sam.js";
 import { PROVIDERS, byId, detect, identify, listModels, chat, explain } from "./providers.js";
 import { Convs, Local, uidGen } from "./store.js";
-import { KB } from "./kb.js";
+import { KB, SEMESTERS } from "./kb.js";
 import { buildRequest } from "./prompt.js";
 import { renderMarkdown, speakable, scrub } from "./render.js";
 import { createVoice, speak, stopSpeaking, isSpeaking, canListen } from "./voice.js";
@@ -61,6 +61,7 @@ async function onUser(u) {
   gate("loading", "");
   S.user = u;
   S.prefs = Local.prefs(u.uid);
+  KB.setSems(S.prefs.sems);
   S.keys = Local.keys(u.uid);
   S.active = Local.active(u.uid);
   $$(".acct-name").forEach(x => x.textContent = u.name);
@@ -209,6 +210,7 @@ function showHello() {
   const hello = el("div", { class: "hello" }, el("div", { class: "big", html: samSVG("draw s-idle") }),
     el("h2", { text: "Salut" + (name ? " " + name : "") + ", moi c’est SAM !" }),
     el("p", { text: "Je connais tous les cours d’Admifreeble. Pose-moi une question, donne-moi un exercice ou demande-moi un QCM : je te dis toujours d’où vient la réponse." }));
+  hello.append(el("div", { class: "sems-row" }, el("span", { text: "Je révise :" }), semPicker()));
   if (!S.keys.length) hello.append(el("div", { class: "needkey" }, el("b", { text: "Pour discuter, ajoute une clé d’API (gratuite)" }),
     el("p", { text: "Google Gemini ou Groq : 2 minutes, sans carte bancaire. Les clés restent sur ton appareil." }),
     el("button", { type: "button", class: "btn-main", text: "Ajouter une clé gratuite", onclick: () => openSettings("guide") })));
@@ -406,7 +408,7 @@ async function kbSearch(q) {
   await KB.load();
   const hits = KB.search(q, { k: 8, perChapter: 1 });
   box.innerHTML = ""; box.hidden = false;
-  if (!hits.length) { box.append(el("p", { class: "h-empty", text: "Rien trouvé dans les cours." })); return; }
+  if (!hits.length) { box.append(el("p", { class: "h-empty", text: "Rien trouvé dans les cours de " + KB.sems.map(n => "S" + n).join(", ") + "." })); return; }
   const words = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
   hits.forEach(hh => {
     const info = KB.chapter(hh.ch); if (!info) return;
@@ -500,7 +502,34 @@ function renderGuide() {
     el("p", { class: "hint", style: "margin-top:14px", text: "Astuce : ajoute deux clés gratuites (par exemple Gemini et Groq). Quand une limite gratuite est atteinte, SAM te propose de passer sur l’autre en un clic." }));
   box.querySelector("details").open = true;
 }
+/* ---------------- Semestres (1 à 6, plusieurs possibles) ---------------- */
+function semPicker() {
+  const box = el("div", { class: "sems", role: "group", "aria-label": "Semestres révisés" });
+  const count = KB.catalog ? KB.countBySem() : null;
+  SEMESTERS.forEach(n => {
+    const soon = count && !count[n];
+    box.append(el("label", { title: soon ? "Semestre " + n + " : pas encore de cours sur Admifreeble" : "Semestre " + n },
+      el("input", { type: "checkbox", value: n, checked: S.prefs.sems.includes(n), onchange: e => setSem(n, e.target) }),
+      "S" + n, soon ? el("small", { text: "bientôt" }) : null));
+  });
+  return box;
+}
+function setSem(n, box) {
+  let list = S.prefs.sems.filter(x => x !== n);
+  if (box.checked) list.push(n);
+  if (!list.length) { box.checked = true; toast("Garde au moins un semestre coché."); return; }
+  S.prefs.sems = list.sort((a, b) => a - b);
+  Local.setPrefs(S.user.uid, S.prefs); KB.setSems(S.prefs.sems);
+  $$(".sems input").forEach(i => { i.checked = S.prefs.sems.includes(+i.value); });   // garde les deux sélecteurs d'accord
+  const empty = !KB.courses().length && KB.catalog;
+  toast(empty ? "Pas encore de cours pour " + S.prefs.sems.map(x => "S" + x).join(", ") + " : SAM t’aidera sans les fiches."
+    : "SAM révise " + S.prefs.sems.map(x => "S" + x).join(" + "));
+  if ($("#kb-search").value.trim()) $("#kb-search").dispatchEvent(new Event("input"));
+}
+function renderSems() { const box = $("#pref-sems"); box.replaceWith(Object.assign(semPicker(), { id: "pref-sems" })); }
+
 function renderPrefs() {
+  renderSems();
   $("#pref-eco").checked = !!S.prefs.eco; $("#pref-voice").checked = S.prefs.voice !== false; $("#pref-sync").checked = !!S.prefs.sync;
   const E = window.ECOSYSTEM || {};
   const eco = $("#eco-links"); if (!eco.childElementCount) [["Admifreeble", "Les cours, fiches, flashcards et QCM", E.admifreeble], ["Scrollib", "Réviser en scrollant, comme sur TikTok", E.scrollib], ["Mieseg", "Calculer ses moyennes", E.mieseg]]

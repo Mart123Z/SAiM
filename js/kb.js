@@ -15,15 +15,24 @@ export function tokens(s) {
 
 let catalog = null, chunks = [], ready = null, idx = null;
 const chap = new Map();   // id → { c: matière, ch: chapitre }
+const courseSem = new Map();   // id de matière → semestre
+export const SEMESTERS = [1, 2, 3, 4, 5, 6];
+let sems = new Set([1]);       // semestres choisis par l'élève
+const inSems = cid => sems.has(courseSem.get(cid) || 1);
 
 export const KB = {
   get catalog() { return catalog; },
   chapter: id => chap.get(id) || null,
+  /* Semestres choisis : la recherche et le catalogue envoyé à SAM se limitent à ces semestres. */
+  get sems() { return [...sems].sort((a, b) => a - b); },
+  setSems(list) { const s = (list || []).map(Number).filter(n => SEMESTERS.includes(n)); sems = new Set(s.length ? s : [1]); },
+  courses() { return catalog ? catalog.courses.filter(c => inSems(c.id)) : []; },
+  countBySem() { const m = {}; (catalog ? catalog.courses : []).forEach(c => { const k = c.sem || 1; m[k] = (m[k] || 0) + 1; }); return m; },
   load() {
     if (ready) return ready;
     ready = (async () => {
       catalog = await (await fetch("data/catalog.json")).json();
-      catalog.courses.forEach(c => c.chapters.forEach(ch => chap.set(ch.id, { c, ch })));
+      catalog.courses.forEach(c => { courseSem.set(c.id, c.sem || 1); c.chapters.forEach(ch => chap.set(ch.id, { c, ch })); });
       const lists = await Promise.all(catalog.courses.filter(c => c.n).map(c =>
         fetch("data/kb-" + c.id + ".json").then(r => r.json()).then(l => l.map(x => Object.assign(x, { c: c.id }))).catch(() => [])));
       chunks = lists.flat();
@@ -73,6 +82,7 @@ function search(q, opts = {}) {
     if (!s) return;
     s *= 0.6 + 0.4 * hit / qt.length;                 // les extraits qui couvrent plus de mots passent devant
     const x = chunks[i];
+    if (!inSems(x.c)) return;                          // hors des semestres choisis
     if (prefer.has(x.ch)) s *= 1.35;
     if (x.k === "cours" || x.k === "fiche") s *= 1.1;
     if (opts.lang === "fr" && x.l === "fr") s *= 1.15;
