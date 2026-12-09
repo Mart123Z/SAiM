@@ -32,7 +32,7 @@ export function scrub(t) {
     .replace(/https?:\/\/(www\.)?(github\.com|raw\.githubusercontent\.com|gist\.github\.com)\/\S*/gi, "[lien retiré]")
     .replace(/https?:\/\/[\w.-]*(firebaseio|firebaseapp|firestore\.googleapis)\.com\S*/gi, "[lien retiré]")
     .replace(/\bmart123z\b(?!\.github\.io)/gi, "[retiré]")
-    .replace(/AIza[0-9A-Za-z_-]{35}/g, "[clé masquée]")
+    .replace(/AIza[0-9A-Za-z_-]{35}/g, "[clé masquée]").replace(/\bAQ\.[0-9A-Za-z_.-]{20,}/g, "[clé masquée]")
     .replace(/\b(sk-(ant-|or-v1-|proj-)?|gsk_|csk-|xai-|hf_)[0-9A-Za-z_-]{20,}/g, "[clé masquée]")
     .replace(/[\w.+-]+@fiches-ieseg\.example\.com/gi, "[retiré]");
 }

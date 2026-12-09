@@ -9,10 +9,10 @@ export const PROVIDERS = [
   /* ---------------- Gratuits ---------------- */
   { id: "gemini", name: "Google Gemini", short: "G", color: "#1A73E8", free: true, kind: "gemini",
     base: "https://generativelanguage.googleapis.com/v1beta",
-    match: k => /^AIza[0-9A-Za-z_-]{30,}$/.test(k),
+    match: k => /^AIza[0-9A-Za-z_-]{30,}$/.test(k) || /^AQ\.[0-9A-Za-z_.-]{20,}$/.test(k),   // AQ. = nouveau format (clé d’authentification), AIza = ancien
     prefer: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash(?!-lite)/, /flash-lite/, /^gemma/, /pro/],
     url: "https://aistudio.google.com/app/apikey", where: "Google AI Studio",
-    steps: ["Ouvre Google AI Studio et connecte-toi avec un compte Google.", "Clique sur « Create API key » (Créer une clé API), choisis un projet ou crée-le.", "Copie la clé (elle commence par AIza…) et colle-la dans SAiM."],
+    steps: ["Ouvre Google AI Studio et connecte-toi avec un compte Google.", "Clique sur « Create API key » (Créer une clé API), choisis un projet ou crée-le.", "Copie la clé (elle commence par AQ. ou, pour les anciennes, par AIza) et colle-la dans SAiM."],
     limits: "Gratuit, sans carte bancaire, sur les modèles Flash et Flash-Lite. Limites par minute et par jour, visibles dans AI Studio. Sur l’offre gratuite, Google peut utiliser les échanges pour améliorer ses produits : n’y mets pas d’informations personnelles.",
     best: "Le meilleur choix pour commencer : rapide, bon en maths et en langues." },
   { id: "groq", name: "Groq", short: "Gq", color: "#F55036", free: true, kind: "openai",
@@ -148,7 +148,7 @@ const bearer = (p, key) => Object.assign({ Authorization: "Bearer " + key }, p.h
 export async function listModels(p, key, signal) {
   let models = [];
   if (p.kind === "gemini") {
-    const r = await jfetch(`${p.base}/models?pageSize=1000&key=${encodeURIComponent(key)}`, { signal });
+    const r = await jfetch(`${p.base}/models?pageSize=1000`, { signal, headers: { "x-goog-api-key": key } });
     const j = await r.json();
     models = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
       .map(m => ({ id: m.name.replace(/^models\//, ""), name: m.displayName || m.name }));
@@ -216,8 +216,8 @@ export async function chat({ provider: p, key, model, system, messages, signal, 
     const body = { systemInstruction: { parts: [{ text: system }] },
       contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { temperature } };
-    res = await jfetch(`${p.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`,
-      { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    res = await jfetch(`${p.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+      { method: "POST", signal, headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
     for await (const j of sse(res)) {
       if (j.error) throw new ApiError(500, j.error.message || "Erreur", "server");
       const c = j.candidates && j.candidates[0];
