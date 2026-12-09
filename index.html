@@ -14,7 +14,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 <script src="config.js?v=1"></script>
 <script defer src="vendor/katex/katex.min.js"></script>
 <script defer src="vendor/marked.min.js"></script>
@@ -49,6 +49,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
     </button>
     <button type="button" class="brand" id="btn-drawer" aria-label="Ouvrir l’historique des conversations" aria-expanded="false" aria-controls="drawer">SAiM</button>
+    <span class="conv-title" id="conv-title"></span>
     <button type="button" class="model-pill" id="btn-model" aria-haspopup="dialog" title="Changer de modèle ou de clé">
       <span class="dot"></span><span class="lbl">Ajouter une clé</span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
@@ -62,7 +63,7 @@
   <footer id="composer">
     <button type="button" class="btn-sam" id="btn-sam" aria-label="Parler avec SAM (mode conversation)" title="Parler avec SAM"></button>
     <form id="ask" class="ask">
-      <textarea id="input" rows="1" placeholder="Demande à SAM…" aria-label="Ta question pour SAM" enterkeyhint="send"></textarea>
+      <textarea id="input" rows="1" placeholder="Demande à SAM…" data-desk-placeholder="Demande à SAM…   (Entrée pour envoyer, Maj + Entrée pour aller à la ligne)" aria-label="Ta question pour SAM" enterkeyhint="send"></textarea>
     </form>
     <button type="button" class="btn-send" id="btn-send" aria-label="Envoyer">
       <svg class="i-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
@@ -94,6 +95,9 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
     </button>
     <span class="brand">SAiM</span>
+    <button type="button" class="side-toggle" id="side-toggle" aria-label="Masquer le panneau" title="Masquer le panneau (Ctrl + B)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15 10l-2 2 2 2"/></svg>
+    </button>
   </div>
   <label class="search">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
@@ -154,6 +158,7 @@
         <div><b>Historique</b><small id="hist-info">Les 3 dernières conversations sont sur ton compte, les autres sur cet appareil.</small></div>
         <button type="button" class="btn-ghost" id="btn-clear">Tout effacer</button>
       </div>
+      <p class="hint keys-help">Raccourcis sur ordinateur : <kbd>Ctrl</kbd> + <kbd>Maj</kbd> + <kbd>O</kbd> nouvelle conversation · <kbd>Ctrl</kbd> + <kbd>K</kbd> chercher une notion · <kbd>Ctrl</kbd> + <kbd>B</kbd> afficher ou masquer le panneau · <kbd>/</kbd> écrire à SAM (<kbd>⌘</kbd> au lieu de <kbd>Ctrl</kbd> sur Mac).</p>
       <h3>L’écosystème</h3>
       <div class="eco" id="eco-links"></div>
       <div class="pref">
@@ -180,6 +185,6 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/main.js?v=1"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>

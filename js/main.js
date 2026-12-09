@@ -133,6 +133,7 @@ function openConv(id) {
   renderAll();
   renderHistory();
   closeDrawer();
+  if (desk.matches && S.user) setTimeout(() => input.focus(), 50);
 }
 async function saveConv(c, push = true) {
   c.updated = Date.now();
@@ -337,17 +338,41 @@ function talkBack(text) {
 
 /* ---------------- Tiroir (historique) ---------------- */
 const drawer = $("#drawer"), scrim = $("#scrim");
+const desk = matchMedia("(min-width: 1024px)");
+const sideKey = "saim-side-closed";
+try { if (localStorage.getItem(sideKey) === "1") document.documentElement.classList.add("side-closed"); } catch (e) {}
+function toggleSide(force) {
+  const closed = force != null ? force : !document.documentElement.classList.contains("side-closed");
+  document.documentElement.classList.toggle("side-closed", closed);
+  try { localStorage.setItem(sideKey, closed ? "1" : "0"); } catch (e) {}
+  drawer.setAttribute("aria-hidden", String(closed));
+}
+function syncDesk() {
+  drawer.setAttribute("aria-hidden", String(desk.matches ? document.documentElement.classList.contains("side-closed") : !drawer.classList.contains("open")));
+  input.placeholder = desk.matches ? input.dataset.deskPlaceholder : "Demande à SAM…";
+}
+desk.addEventListener("change", syncDesk);
+$("#side-toggle").onclick = () => toggleSide(true);
 function openDrawer() { drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); scrim.hidden = false; $("#btn-drawer").setAttribute("aria-expanded", "true"); renderHistory(); }
-function closeDrawer() { drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); scrim.hidden = true; $("#btn-drawer").setAttribute("aria-expanded", "false"); }
-$("#btn-drawer").onclick = openDrawer; scrim.onclick = closeDrawer;
+function closeDrawer() { drawer.classList.remove("open"); if (!desk.matches) drawer.setAttribute("aria-hidden", "true"); scrim.hidden = true; $("#btn-drawer").setAttribute("aria-expanded", "false"); }
+$("#btn-drawer").onclick = () => desk.matches ? toggleSide(false) : openDrawer(); scrim.onclick = closeDrawer;
+syncDesk();
 $("#btn-new").onclick = () => openConv(null);
 $("#drawer-new").onclick = () => openConv(null);
-document.addEventListener("keydown", e => { if (e.key === "Escape") { closeDrawer(); closeSheets(); } });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { closeDrawer(); closeSheets(); return; }
+  const mod = e.metaKey || e.ctrlKey, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+  if (mod && e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); openConv(null); input.focus(); }          // nouvelle conversation
+  else if (mod && e.key.toLowerCase() === "b" && desk.matches) { e.preventDefault(); toggleSide(); }                    // panneau
+  else if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); if (desk.matches) toggleSide(false); else openDrawer(); $("#kb-search").focus(); }   // chercher une notion
+  else if (e.key === "/" && !typing && !mod) { e.preventDefault(); input.focus(); }
+});
 let tx0 = null;
 document.addEventListener("touchstart", e => { const t = e.touches[0]; tx0 = (t.clientX < 22 && !drawer.classList.contains("open")) || drawer.classList.contains("open") ? { x: t.clientX, y: t.clientY, open: drawer.classList.contains("open") } : null; }, { passive: true });
 document.addEventListener("touchend", e => { if (!tx0) return; const t = e.changedTouches[0], dx = t.clientX - tx0.x, dy = Math.abs(t.clientY - tx0.y); if (dy < 60) { if (!tx0.open && dx > 60) openDrawer(); if (tx0.open && dx < -70) closeDrawer(); } tx0 = null; }, { passive: true });
 
 function renderHistory() {
+  $("#conv-title").textContent = S.cur && S.cur.title ? S.cur.title : "";
   const box = $("#history"); box.innerHTML = "";
   const list = S.convs.filter(c => c.msgs.length);
   if (!list.length) { box.append(el("p", { class: "h-empty", text: "Tes conversations apparaîtront ici." })); return; }
