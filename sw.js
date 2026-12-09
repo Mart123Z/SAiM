@@ -1,9 +1,9 @@
 /* SAiM : marche aussi hors ligne pour relire l'historique et chercher dans les cours.
    Réseau d'abord (mises à jour prises tout de suite) ; sans réseau, la copie en cache.
    Les appels aux IA et à Firebase ne sont jamais mis en cache. */
-const CACHE = "saim-v12";
-const SHELL = ["./", "index.html", "app.css?v=7", "config.js?v=1", "js/main.js?v=5", "js/sam.js?v=2", "js/providers.js", "js/store.js", "js/kb.js",
-  "js/prompt.js", "js/render.js", "js/voice.js", "js/cloud.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
+const CACHE = "saim-v13";
+const SHELL = ["./", "index.html", "app.css?v=7", "config.js?v=1", "js/main.js?v=6", "js/sam.js?v=2", "js/providers.js", "js/store.js", "js/kb.js",
+  "js/prompt.js", "js/render.js", "js/voice.js?v=2", "js/cloud.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "vendor/katex/katex.min.css", "vendor/katex/katex.min.js", "vendor/marked.min.js", "vendor/purify.min.js", "vendor/world.json", "data/catalog.json"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => {

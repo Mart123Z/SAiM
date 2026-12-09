@@ -5,7 +5,7 @@ import { Convs, Local, uidGen } from "./store.js";
 import { KB, SEMESTERS } from "./kb.js";
 import { buildRequest } from "./prompt.js";
 import { renderMarkdown, speakable, scrub } from "./render.js";
-import { createVoice, speak, stopSpeaking, isSpeaking, canListen } from "./voice.js";
+import { createVoice, speak, stopSpeaking, isSpeaking, canListen, unlockSpeech } from "./voice.js?v=2";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -312,6 +312,7 @@ function setConvo(state, text) {
   if (text != null) $("#convo-status").textContent = text;
 }
 $("#btn-sam").onclick = () => {
+  unlockSpeech();
   samState($("#btn-sam"), "wake");
   setTimeout(enterConvo, 380);
 };
@@ -322,10 +323,12 @@ function enterConvo() {
   if (!canListen) setConvo("idle", "La dictée vocale n’existe pas sur ce navigateur (essaie Chrome ou Safari). Tu peux écrire avec le clavier.");
   else setConvo("idle", "Touche SAM pour parler");
 }
-function exitConvo() { voice.cancel(); stopSpeaking(); $("#app").classList.remove("talking"); $("#convo").hidden = true; S.voiceTurn = false; input.focus(); }
+function exitConvo() { S.pendingSay = null; voice.cancel(); stopSpeaking(); $("#app").classList.remove("talking"); $("#convo").hidden = true; S.voiceTurn = false; input.focus(); }
 $("#convo-keyboard").onclick = exitConvo;
 $("#convo-mute").onclick = () => { S.prefs.voice = !S.prefs.voice; Local.setPrefs(S.user.uid, S.prefs); $("#convo-mute").setAttribute("aria-pressed", String(!S.prefs.voice)); $("#pref-voice").checked = S.prefs.voice; if (!S.prefs.voice) stopSpeaking(); };
 $("#convo-sam").onclick = () => {
+  unlockSpeech();
+  if (S.pendingSay) { const say = S.pendingSay; S.pendingSay = null; sayNow(say); return; }
   if (S.busy) { stopAll(); setConvo("idle", "Réponse arrêtée."); return; }
   if (isSpeaking()) { stopSpeaking(); setConvo("idle", "Touche SAM pour parler"); return; }
   if (voice.listening) { voice.stop(); return; }
@@ -335,8 +338,13 @@ $("#convo-sam").onclick = () => {
 };
 function talkBack(text) {
   if (!S.prefs.voice) { setConvo("idle", "Touche SAM pour répondre"); return; }
-  const say = speakable(text);
-  speak(say, { onStart: () => setConvo("speak", "SAM te répond…"), onEnd: () => {
+  sayNow(speakable(text));
+}
+function sayNow(say) {
+  setConvo("think", "SAM va te répondre…");
+  speak(say, { onStart: () => setConvo("speak", "SAM te répond…"),
+    onBlocked: () => { S.pendingSay = say; setConvo("idle", "Touche SAM pour entendre sa réponse"); },
+    onEnd: () => {
     setConvo("idle", "Touche SAM pour parler");
     if (!$("#convo").hidden && canListen && S.voiceTurn) setTimeout(() => { if (!S.busy && !isSpeaking() && !$("#convo").hidden) voice.listen(); }, 350);
   } });
