@@ -56,7 +56,7 @@ export const Local = {
   active: uid => LS.get("saim-active-" + uid, null),
   setActive: (uid, v) => LS.set("saim-active-" + uid, v),
   prefs: uid => {
-    const p = Object.assign({ eco: false, voice: true, sync: false, sems: [1], anim: { listen: "A", speak: "A", write: "A" } }, LS.get("saim-prefs-" + uid, {}));
+    const p = Object.assign({ eco: false, voice: true, sync: false, useMieseg: false, useAdmi: false, sems: [1], anim: { listen: "A", speak: "A", write: "A" } }, LS.get("saim-prefs-" + uid, {}));
     /* Semestres révisés (1 à 6, plusieurs possibles) ; au moins un. */
     p.sems = [...new Set((Array.isArray(p.sems) ? p.sems : [1]).map(Number).filter(n => n >= 1 && n <= 6))].sort((a, b) => a - b);
     if (!p.sems.length) p.sems = [1];

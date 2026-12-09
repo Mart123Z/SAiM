@@ -171,6 +171,15 @@
         <div><b>Historique</b><small id="hist-info">Les 3 dernières conversations sont sur ton compte, les autres sur cet appareil.</small></div>
         <button type="button" class="btn-ghost" id="btn-clear">Tout effacer</button>
       </div>
+      <h3>Ce que SAM peut voir</h3>
+      <div class="pref">
+        <div><b>Mes notes Mieseg</b><small>SAM lit tes notes, tes moyennes et la note qu’il te faut pour ton objectif, pour t’aider à préparer tes examens. Lecture seule. Désactivé par défaut.</small></div>
+        <input type="checkbox" id="pref-mieseg" role="switch">
+      </div>
+      <div class="pref">
+        <div><b>Ma progression Admifreeble</b><small>SAM lit le statut de tes chapitres (à faire, complété, à repasser…) et tes post-it. Les cours, eux, restent toujours disponibles. Désactivé par défaut.</small></div>
+        <input type="checkbox" id="pref-admi" role="switch">
+      </div>
       <p class="hint keys-help">Raccourcis sur ordinateur : <kbd>Ctrl</kbd> + <kbd>Maj</kbd> + <kbd>O</kbd> nouvelle conversation · <kbd>Ctrl</kbd> + <kbd>K</kbd> chercher une notion · <kbd>Ctrl</kbd> + <kbd>B</kbd> afficher ou masquer le panneau · <kbd>/</kbd> écrire à SAM (<kbd>⌘</kbd> au lieu de <kbd>Ctrl</kbd> sur Mac).</p>
       <h3>L’écosystème</h3>
       <div class="eco" id="eco-links"></div>
@@ -198,6 +207,6 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

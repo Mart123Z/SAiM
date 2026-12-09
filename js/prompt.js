@@ -1,12 +1,65 @@
 /* Consignes de SAM (le « calibrage ») et contexte envoyé à l'IA à chaque question. */
 import { KB } from "./kb.js";
 
-const ECO = `L’ÉCOSYSTÈME (un seul compte pour Admifreeble, Scrollib et SAiM) :
+const ECO = `L’ÉCOSYSTÈME (un seul compte pour Admifreeble, Scrollib, Mieseg et SAiM) :
 - Admifreeble : le site de révision. Les cours y sont rangés par semestre, matière et chapitre ; chaque chapitre a une synthèse (le cours complet), une fiche de révision, des flashcards, des QCM (séries + QCM final), parfois des exercices corrigés, des évaluations ou des examens blancs, des PDF à télécharger, des post-its et le surlignage ; la progression est enregistrée sur le compte.
 - Scrollib : réviser les cours d’Admifreeble en scrollant comme sur TikTok, une carte plein écran à la fois (définition, formule, flashcard, QCM, exercice, piège) dans la couleur de la matière. « Je sais » espace le retour de la carte, « Je sais pas » la remontre bientôt ; ❤ pour aimer ; bouton « Cours » pour ouvrir le chapitre dans Admifreeble. S’installe sur l’écran d’accueil et marche hors ligne. Peut tenir compte de la progression Admifreeble (réglage).
-- Mieseg : calculer ses moyennes (par matière et générale) à partir de ses notes et des coefficients, avec graphique par matière et export PDF. Son compte n’est pas encore commun avec les autres applications.
+- Mieseg : calculer ses moyennes (par matière et générale) à partir de ses notes et des coefficients, avec graphique par matière et export PDF. L’objectif (note visée) se règle en haut de Mieseg.
 - SAiM (ici) : toi, SAM, l’assistant IA branché sur les cours d’Admifreeble. L’élève utilise ses propres clés d’API (gratuites de préférence) ; l’historique garde les 3 dernières conversations sur le compte et les autres sur l’appareil.
-Pour Scrollib et Mieseg, tu peux expliquer à quoi ils servent et comment s’en servir ; tu n’as pas accès à leurs données.`;
+Pour Scrollib, tu peux expliquer à quoi il sert et comment s’en servir ; tu n’as pas accès à ses données.`;
+
+/* ---------- Données personnelles (seulement si l'élève l'a autorisé dans les réglages) ---------- */
+const nf = v => (Math.round(v * 100) / 100).toLocaleString("fr-FR");
+const isGraded = g => g && g.value !== null && g.value !== undefined;
+
+/* Mêmes calculs que Mieseg (moyenne pondérée par les pourcentages, note nécessaire sur le reste). */
+function miesegText(subjects, target) {
+  if (!subjects.length) return "L’élève n’a encore aucune matière dans Mieseg.";
+  let sum = 0, cr = 0;
+  const lines = subjects.map(s => {
+    const gs = s.grades || [], graded = gs.filter(isGraded);
+    const w = graded.reduce((a, g) => a + g.weight, 0), pts = graded.reduce((a, g) => a + g.value * g.weight, 0);
+    const avg = w > 0 ? pts / w : null;
+    if (avg != null && s.credits > 0) { sum += avg * s.credits; cr += s.credits; }
+    const notes = gs.map(g => `${g.label || "Évaluation"} : ${isGraded(g) ? nf(g.value) + "/20" : "à venir"} (${nf(g.weight)} %${g.date ? ", " + g.date : ""})`).join(" ; ");
+    let need = "";
+    if (w > 0 && w < 100) {
+      const n = (target * 100 - pts) / (100 - w);
+      need = n <= 0 ? ` Objectif ${nf(target)}/20 déjà assuré.` : n > 20 ? ` Objectif ${nf(target)}/20 hors d’atteinte (il faudrait ${nf(n)}/20).`
+        : ` Pour finir à ${nf(target)}/20 : il faut ${nf(n)}/20 en moyenne sur les ${nf(100 - w)} % restants.`;
+    }
+    return `- ${s.name} (${nf(s.credits)} ECTS) : ${avg != null ? "moyenne actuelle " + nf(avg) + "/20 sur " + nf(w) + " % noté" : "pas encore de note"}.${need}${notes ? " Détail : " + notes + "." : ""}`;
+  });
+  return `Objectif choisi dans Mieseg : ${nf(target)}/20. Moyenne générale actuelle (pondérée par les crédits) : ${cr ? nf(sum / cr) + "/20" : "pas encore calculable"}.\n` + lines.join("\n") +
+    `\nCalcul : moyenne = Σ(note × %) / Σ(% noté) ; note nécessaire sur le reste = (objectif × 100 − Σ(note × %)) / (100 − % noté). Si l’élève vise un autre objectif, refais ce calcul.`;
+}
+
+function admiText(d) {
+  const ST = { todo: "À faire", doing: "En cours", done: "Complété", redo: "À repasser" };
+  const label = id => { const i = KB.chapter(id); return i ? `${id} (${i.c.short} › ${i.ch.label} : ${i.ch.title})` : id; };
+  const by = {};
+  Object.entries(d.status || {}).forEach(([id, k]) => { if (ST[k]) (by[k] = by[k] || []).push(label(id)); });
+  const st = Object.keys(ST).filter(k => by[k]).map(k => `- ${ST[k]} : ${by[k].join(", ")}`).join("\n");
+  let budget = 3000;
+  const notes = Object.entries(d.notes || {}).map(([id, arr]) => {
+    const t = (arr || []).map(n => String(n.t || "").trim()).filter(Boolean).map(x => x.slice(0, 300));
+    if (!t.length || budget <= 0) return "";
+    const line = `- ${label(id)} : ${t.map(x => "« " + x + " »").join(" ; ")}`.slice(0, budget);
+    budget -= line.length; return line;
+  }).filter(Boolean).join("\n");
+  return (st ? "Statuts des chapitres :\n" + st : "Aucun statut de chapitre.") + "\n" + (notes ? "Post-it de l’élève :\n" + notes : "Aucun post-it.");
+}
+
+function persoBlock(p) {
+  if (!p) return "";
+  const parts = [];
+  if (p.mieseg !== undefined) parts.push(p.mieseg ? "NOTES DE L’ÉLÈVE DANS MIESEG (lecture seule, à jour) :\n" + miesegText(p.mieseg, p.target) : "NOTES MIESEG : l’accès est autorisé mais elles n’ont pas pu être lues (hors ligne ?). Dis-le si l’élève les demande.");
+  else parts.push("NOTES MIESEG : l’élève n’a pas autorisé SAM à les lire. S’il te demande ses notes, sa moyenne ou la note qu’il lui faut, explique qu’il peut l’activer dans Réglages › Préférences › « Mes notes Mieseg », ou qu’il peut te donner ses notes.");
+  if (p.admi !== undefined) parts.push(p.admi ? "PROGRESSION DE L’ÉLÈVE DANS ADMIFREEBLE (lecture seule) :\n" + admiText(p.admi) : "PROGRESSION ADMIFREEBLE : l’accès est autorisé mais elle n’a pas pu être lue.");
+  else parts.push("PROGRESSION ADMIFREEBLE (statuts des chapitres, post-it) : non autorisée par l’élève ; activable dans Réglages › Préférences › « Ma progression Admifreeble ». Les cours eux-mêmes restent toujours disponibles.");
+  if (p.mieseg !== undefined || p.admi !== undefined) parts.push("Utilise ces données personnelles quand elles aident (préparer un examen, savoir quoi réviser, fixer un objectif), sans les réciter si on ne te les demande pas. Pour un examen proche, tu peux combiner : modalités et contenu tirés des cours d’Admifreeble, note actuelle et note nécessaire tirées de Mieseg, puis un petit plan de révision (schéma ou tableau). Ne mentionne jamais ces données dans un autre contexte que la conversation avec cet élève.");
+  return parts.join("\n\n");
+}
 
 const RULES = `RÈGLES (à suivre à chaque réponse) :
 1. Tu t’appuies d’abord sur les EXTRAITS DES COURS fournis plus bas. N’invente jamais ce que « dit le cours ». Si la réponse n’y est pas, dis-le clairement (« Ce point n’apparaît pas dans les cours d’Admifreeble ») puis aide avec tes connaissances générales en le signalant.
@@ -110,6 +163,7 @@ export function buildRequest(conv, opts) {
     ECO, RULES, TOOLS,
     voice ? `MODE CONVERSATION ORALE (activé) : l’élève te parle à voix haute et ta réponse est lue à voix haute. Réponds en 2 à 5 phrases naturelles, comme à l’oral, sans Markdown, sans LaTeX (dis les formules en mots), sans tableau ni bloc, sauf un bloc \`\`\`source au tout début si tu t’appuies sur un chapitre. Pour un exercice, pose la question du choix à l’oral (réponse, détail ou méthode ?).` : "",
     semesterRule(),
+    persoBlock(opts.perso),
     "CATALOGUE DES COURS D’ADMIFREEBLE (identifiant du chapitre, titre, [nombre de questions de QCM déjà disponibles]) :\n" + catalogText(),
     "EXTRAITS DES COURS LES PLUS PROCHES DE LA QUESTION :\n" + (ex || "(aucun extrait trouvé pour cette question)")
   ].filter(Boolean).join("\n\n");

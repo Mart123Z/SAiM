@@ -2,7 +2,8 @@
    Consommation Firebase (offre gratuite Spark : 50 000 lectures et 20 000 écritures par jour) :
    - ouverture de SAiM : 1 lecture (document saim/{uid}) ;
    - après chaque réponse de SAM : au plus 1 écriture, regroupée (une toutes les 5 secondes au maximum) ;
-   - seules les 3 conversations les plus récentes sont envoyées ; les autres restent sur l'appareil.
+   - seules les 3 conversations les plus récentes sont envoyées ; les autres restent sur l'appareil ;
+   - si l'élève l'autorise (réglages) : 1 lecture Admifreeble et quelques-unes Mieseg, au plus toutes les 3 minutes.
    Compte administrateur (« mat ») : AUCUNE limite. Chaque conversation a son propre document
    saim/{uid}/convs/{id} ; seule la conversation modifiée est réécrite (1 écriture par réponse). */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -40,7 +41,7 @@ export function initCloud(onUser) {
   onAuthStateChanged(auth, user => {
     ref = user ? doc(fdb, "saim", user.uid) : null;
     const name = user ? (user.email || "").split("@")[0] : "";
-    admin = !!user && name === ADMIN; uidCur = user ? user.uid : null; sent.clear();
+    admin = !!user && name === ADMIN; uidCur = user ? user.uid : null; sent.clear(); forgetPerso();
     onUser(user ? { uid: user.uid, name, isAdmin: admin } : null);
   });
 }
@@ -61,6 +62,33 @@ export async function pull() {
   const all = new Map(((d && d.convs) || []).map(c => [c.id, c]));
   qs.forEach(x => { const c = x.data(); sent.set(c.id, c.updated); const o = all.get(c.id); if (!o || (c.updated || 0) >= (o.updated || 0)) all.set(c.id, c); });
   return Object.assign({}, d || {}, { convs: [...all.values()] });
+}
+
+/* Données personnelles des autres applications, lues SEULEMENT si l'élève l'a autorisé dans les réglages.
+   Lecture seule, jamais d'écriture. Gardées 3 minutes en mémoire pour économiser les lectures Firebase.
+   - Mieseg : mieseg/{uid}/subjects (matières, crédits, notes et pourcentages) ;
+   - Admifreeble : users/{uid} (statuts des chapitres « hub-status » et post-its « hub-notes »). */
+const cache = { mieseg: null, admi: null };
+const FRESH = 3 * 60e3;
+export function forgetPerso() { cache.mieseg = cache.admi = null; }
+export async function readMieseg() {
+  if (!uidCur) return null;
+  const c = cache.mieseg; if (c && c.uid === uidCur && Date.now() - c.at < FRESH) return c.v;
+  const qs = await getDocs(collection(fdb, "mieseg", uidCur, "subjects"));
+  const v = qs.docs.map(d => { const x = d.data(); return { name: x.name, credits: x.credits, position: x.position || 0, grades: x.grades || [] }; })
+    .sort((a, b) => a.position - b.position);
+  cache.mieseg = { uid: uidCur, at: Date.now(), v };
+  return v;
+}
+export async function readAdmi() {
+  if (!uidCur) return null;
+  const c = cache.admi; if (c && c.uid === uidCur && Date.now() - c.at < FRESH) return c.v;
+  const snap = await getDoc(doc(fdb, "users", uidCur));
+  const data = (snap.exists() && snap.data().data) || {};
+  const parse = k => { try { return JSON.parse(data[k] || "null") || {}; } catch (e) { return {}; } };
+  const v = { status: parse("hub-status"), notes: parse("hub-notes") };
+  cache.admi = { uid: uidCur, at: Date.now(), v };
+  return v;
 }
 
 /* Admin : supprime aussi sur Firebase les conversations effacées dans SAiM. */

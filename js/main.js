@@ -253,6 +253,8 @@ async function answer(opts = {}) {
   const k = activeKey(), p = k && byId(k.p);
   if (!k) return;
   await KB.load().catch(() => {});
+  setSam("think");
+  const perso = await readPerso();
   const conv = S.cur;
   const a = { r: "a", t: "", ts: Date.now(), model: k.model, _cache: new Map() };
   const node = samNode(Object.assign({}, a, { t: "" }), conv.msgs.length);
@@ -262,7 +264,7 @@ async function answer(opts = {}) {
   msgsEl.append(node); scrollDown(true);
   const ctl = new AbortController();
   S.busy = ctl; sendBtn.classList.add("busy"); setSam("think");
-  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name });
+  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name, perso });
   let raf = 0;
   const paint = () => { raf = 0; body.classList.remove("pending"); renderMarkdown(body, a.t, { cache: a._cache, choiceDone: true }); body.classList.add("cursor"); scrollDown(); };
   try {
@@ -286,6 +288,20 @@ async function answer(opts = {}) {
   scrollDown();
   if (opts.voice && !a.err) talkBack(a.t);
   else if (opts.voice) setConvo("idle", "Je n’ai pas pu répondre. Touche-moi pour réessayer.");
+}
+/* Notes Mieseg et progression Admifreeble : lues seulement si l'élève l'a autorisé (Réglages › Préférences).
+   undefined = non autorisé ; null = autorisé mais illisible (hors ligne…). */
+async function readPerso() {
+  const p = {};
+  if (!cloud || !S.user) return p;
+  const tasks = [], wait = pr => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error("délai")), 5000))]);
+  if (S.prefs.useMieseg) tasks.push(wait(cloud.readMieseg()).then(v => { p.mieseg = v || []; }, () => { p.mieseg = null; }));
+  if (S.prefs.useAdmi) tasks.push(wait(cloud.readAdmi()).then(v => { p.admi = v || {}; }, () => { p.admi = null; }));
+  await Promise.all(tasks);
+  // Objectif choisi dans Mieseg : même origine (mart123z.github.io), donc même localStorage sur cet appareil.
+  let t = NaN; try { t = parseFloat(String(localStorage.getItem("objectif") || "").replace(",", ".")); } catch (e) {}
+  p.target = Number.isFinite(t) && t >= 0 && t <= 20 ? t : 10;
+  return p;
 }
 const stripTmp = a => { const o = { r: a.r, t: a.t, ts: a.ts, model: a.model }; return o; };
 function stopAll() { if (S.busy) S.busy.abort(); stopSpeaking(); voice.cancel(); }
@@ -557,12 +573,15 @@ function renderPrefs() {
   renderSems();
   renderAnims();
   $("#pref-eco").checked = !!S.prefs.eco; $("#pref-voice").checked = S.prefs.voice !== false; $("#pref-sync").checked = !!S.prefs.sync;
+  $("#pref-mieseg").checked = !!S.prefs.useMieseg; $("#pref-admi").checked = !!S.prefs.useAdmi;
   const E = window.ECOSYSTEM || {};
   const eco = $("#eco-links"); if (!eco.childElementCount) [["Admifreeble", "Les cours, fiches, flashcards et QCM", E.admifreeble], ["Scrollib", "Réviser en scrollant, comme sur TikTok", E.scrollib], ["Mieseg", "Calculer ses moyennes", E.mieseg]]
     .forEach(([n, d, u]) => u && eco.append(el("a", { href: u, target: "_blank", rel: "noopener" }, el("b", { text: n + " ↗" }), el("small", { text: d }))));
   $("#hist-info").textContent = `${S.convs.filter(c => c.msgs.length).length} conversation(s). ` + (cloud && cloud.isAdmin() ? "Compte admin : toutes sont enregistrées sur ton compte." : "Les 3 dernières sont sur ton compte, les autres sur cet appareil.");
 }
 $("#pref-eco").onchange = e => { S.prefs.eco = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
+$("#pref-mieseg").onchange = e => { S.prefs.useMieseg = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); if (cloud) cloud.forgetPerso(); toast(S.prefs.useMieseg ? "SAM peut maintenant lire tes notes Mieseg." : "SAM ne lit plus tes notes Mieseg."); };
+$("#pref-admi").onchange = e => { S.prefs.useAdmi = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); if (cloud) cloud.forgetPerso(); toast(S.prefs.useAdmi ? "SAM peut maintenant voir ta progression Admifreeble." : "SAM ne voit plus ta progression Admifreeble."); };
 $("#pref-voice").onchange = e => { S.prefs.voice = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
 $("#pref-sync").onchange = e => { S.prefs.sync = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); pushCloud(); toast(S.prefs.sync ? "Tes clés seront retrouvées sur tes autres appareils." : "Clés retirées de ton compte (gardées sur cet appareil)."); };
 $("#btn-clear").onclick = async e => {
