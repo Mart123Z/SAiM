@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>SAiM</title>
 <meta name="description" content="SAiM : SAM, l'assistant de révision de l'écosystème Admifreeble.">
-<meta name="theme-color" content="#F4F4F4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151B" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="SAiM">
@@ -15,8 +15,11 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=4" media="(prefers-color-scheme: light)">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-dark-32.png?v=4" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png?v=4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,500;0,700;1,500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
-<link rel="stylesheet" href="app.css?v=4">
+<link rel="stylesheet" href="app.css?v=5">
 <script src="config.js?v=1"></script>
 <script defer src="vendor/katex/katex.min.js"></script>
 <script defer src="vendor/marked.min.js"></script>
@@ -50,7 +53,7 @@
     <button type="button" class="btn-new" id="btn-new" aria-label="Nouvelle conversation" title="Nouvelle conversation">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
     </button>
-    <button type="button" class="brand" id="btn-drawer" aria-label="Ouvrir l’historique des conversations" aria-expanded="false" aria-controls="drawer">SAiM</button>
+    <button type="button" class="brand" id="btn-drawer" aria-label="Ouvrir l’historique des conversations" aria-expanded="false" aria-controls="drawer"><img class="brand-logo" src="icons/icon.svg?v=4" alt="" width="28" height="28">SAiM</button>
     <span class="conv-title" id="conv-title"></span>
     <button type="button" class="model-pill" id="btn-model" aria-haspopup="dialog" title="Changer de modèle ou de clé">
       <span class="dot"></span><span class="lbl">Ajouter une clé</span>
@@ -93,10 +96,10 @@
 <div class="scrim" id="scrim" hidden></div>
 <aside id="drawer" aria-label="Historique et réglages" aria-hidden="true">
   <div class="drawer-head">
-    <button type="button" class="btn-new" id="drawer-new" aria-label="Nouvelle conversation">
+    <span class="brand"><img class="brand-logo" src="icons/icon.svg?v=4" alt="" width="28" height="28">SAiM</span>
+    <button type="button" class="btn-new" id="drawer-new" aria-label="Nouvelle conversation" title="Nouvelle conversation">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
     </button>
-    <span class="brand">SAiM</span>
     <button type="button" class="side-toggle" id="side-toggle" aria-label="Masquer le panneau" title="Masquer le panneau (Ctrl + B)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15M15 10l-2 2 2 2"/></svg>
     </button>
