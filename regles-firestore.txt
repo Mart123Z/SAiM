@@ -1,9 +1,16 @@
 rules_version = '2';
 // =====================================================================
 //  RÈGLES FIRESTORE DU PROJET « admifreeble »
-//  Un seul jeu de règles pour tout le projet : Admifreeble, Scrollib, SAiM et Moyennes IESEG.
-//  À coller en entier dans Firebase > Firestore Database > Règles > Publier.
+//  Un seul jeu de règles pour les 4 sites qui partagent ce projet (mêmes comptes) :
+//  Admifreeble, Scrollib, SAiM (SAM) et Moyennes IESEG (Mieseg).
+//  À coller EN ENTIER dans Firebase > projet admifreeble > Firestore Database > Règles > Publier.
 //  Tout ce qui n'est pas autorisé ci-dessous est refusé.
+//
+//  Ce fichier est IDENTIQUE dans les 4 dépôts GitHub :
+//    admifreeble/regles-firestore.txt · Scrollib/regles-firestore.txt
+//    SAiM/regles-firestore.txt        · moyennes-ieseg/firestore.rules
+//  Si tu le modifies, recopie-le dans les 4 : sinon, coller une ancienne version
+//  dans Firebase effacerait les règles d'un autre site.
 // =====================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -74,7 +81,6 @@ service cloud.firestore {
         && request.resource.data.id == cid
         && request.resource.data.msgs is list;
     }
-  }
 
     // ---------------- MOYENNES IESEG (Mieseg) ----------------
     // Tout est rangé sous mieseg/{uid} et miesegParents/{uid} : aucun lien avec les données
