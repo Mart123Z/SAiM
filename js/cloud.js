@@ -2,15 +2,18 @@
    Consommation Firebase (offre gratuite Spark : 50 000 lectures et 20 000 écritures par jour) :
    - ouverture de SAiM : 1 lecture (document saim/{uid}) ;
    - après chaque réponse de SAM : au plus 1 écriture, regroupée (une toutes les 5 secondes au maximum) ;
-   - seules les 3 conversations les plus récentes sont envoyées ; les autres restent sur l'appareil. */
+   - seules les 3 conversations les plus récentes sont envoyées ; les autres restent sur l'appareil.
+   Compte administrateur (« mat ») : AUCUNE limite. Chaque conversation a son propre document
+   saim/{uid}/convs/{id} ; seule la conversation modifiée est réécrite (1 écriture par réponse). */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp }
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const DOMAIN = "fiches-ieseg.example.com";   // adresse fictive commune aux 3 sites : aucun e-mail n'est envoyé
 export const CLOUD_CONVS = 3;
+export const ADMIN = "mat";                  // compte administrateur (doit correspondre aux règles Firestore)
 const MAX_BYTES = 850000;                    // un document Firestore fait au plus 1 Mio
 
 const ERR = {
@@ -25,6 +28,10 @@ const ERR = {
 export const authError = e => ERR[e && e.code] || ("Erreur : " + ((e && (e.code || e.message)) || "inconnue"));
 
 let app, auth, fdb, ref = null, timer = null, pending = null, saving = false;
+let admin = false, uidCur = null;
+const sent = new Map();                      // admin : id → date de la version déjà enregistrée sur Firebase
+export const isAdmin = () => admin;
+const convRef = id => doc(fdb, "saim", uidCur, "convs", id);
 
 export function initCloud(onUser) {
   const cfg = window.FIREBASE_CONFIG;
@@ -32,7 +39,9 @@ export function initCloud(onUser) {
   auth = getAuth(app); fdb = getFirestore(app);
   onAuthStateChanged(auth, user => {
     ref = user ? doc(fdb, "saim", user.uid) : null;
-    onUser(user ? { uid: user.uid, name: (user.email || "").split("@")[0] } : null);
+    const name = user ? (user.email || "").split("@")[0] : "";
+    admin = !!user && name === ADMIN; uidCur = user ? user.uid : null; sent.clear();
+    onUser(user ? { uid: user.uid, name, isAdmin: admin } : null);
   });
 }
 export async function login(name, pass) {
@@ -42,11 +51,22 @@ export async function login(name, pass) {
 }
 export async function logout() { await flush(); await signOut(auth); }
 
-/* Lecture unique à l'ouverture. */
+/* Lecture à l'ouverture : 1 document (élèves) ; pour l'admin, en plus, toutes ses conversations. */
 export async function pull() {
   if (!ref) return null;
   const snap = await getDoc(ref);
-  return snap.exists() ? snap.data() : null;
+  const d = snap.exists() ? snap.data() : null;
+  if (!admin) return d;
+  const qs = await getDocs(collection(fdb, "saim", uidCur, "convs"));
+  const all = new Map(((d && d.convs) || []).map(c => [c.id, c]));
+  qs.forEach(x => { const c = x.data(); sent.set(c.id, c.updated); const o = all.get(c.id); if (!o || (c.updated || 0) >= (o.updated || 0)) all.set(c.id, c); });
+  return Object.assign({}, d || {}, { convs: [...all.values()] });
+}
+
+/* Admin : supprime aussi sur Firebase les conversations effacées dans SAiM. */
+export async function drop(ids) {
+  if (!admin || !uidCur) return;
+  for (const id of ids) { sent.delete(id); try { await deleteDoc(convRef(id)); } catch (e) {} }
 }
 
 /* Conversation → version compacte pour le compte (pas de texte gigantesque). */
@@ -78,7 +98,15 @@ export async function flush() {
   const st = pending; pending = null; saving = true;
   const data = { convs: fit(st.convs.slice(0, CLOUD_CONVS)), prefs: st.prefs || {}, updated: serverTimestamp() };
   data.keys = st.prefs && st.prefs.sync ? (st.keys || []).map(k => ({ id: k.id, p: k.p, key: k.key, model: k.model || "", label: k.label || "" })) : [];
-  try { await setDoc(ref, data); }
+  try {
+    await setDoc(ref, data);
+    if (admin) for (const c of st.convs) {
+      if (sent.get(c.id) === c.updated) continue;          // déjà à jour sur Firebase
+      const one = fit([c])[0]; if (!one) continue;
+      await setDoc(convRef(c.id), one);
+      sent.set(c.id, c.updated);
+    }
+  }
   catch (e) { if (!pending) pending = st; timer = setTimeout(flush, 15000); }
   finally { saving = false; }
 }

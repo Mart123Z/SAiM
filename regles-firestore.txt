@@ -65,5 +65,14 @@ service cloud.firestore {
         && (!('keys' in request.resource.data) || (request.resource.data['keys'] is list && request.resource.data['keys'].size() <= 12))
         && (!('prefs' in request.resource.data) || request.resource.data['prefs'] is map);
     }
+
+    // Compte administrateur seulement : TOUTES ses conversations, une par document
+    // (pas de limite de nombre ; chaque document reste sous 1 Mo).
+    match /saim/{uid}/convs/{cid} {
+      allow read, delete: if isOwner(uid) && isAdmin();
+      allow create, update: if isOwner(uid) && isAdmin()
+        && request.resource.data.id == cid
+        && request.resource.data.msgs is list;
+    }
   }
 }

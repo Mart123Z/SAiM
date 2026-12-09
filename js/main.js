@@ -65,7 +65,7 @@ async function onUser(u) {
   S.active = Local.active(u.uid);
   $$(".acct-name").forEach(x => x.textContent = u.name);
   $("#avatar").textContent = u.name.slice(0, 1);
-  // 1 lecture Firebase : les 3 dernières conversations (+ clés si synchronisées)
+  // Lecture Firebase : les 3 dernières conversations (toutes pour le compte admin) + clés si synchronisées
   try {
     const d = await cloud.pull();
     if (d) {
@@ -384,13 +384,13 @@ function renderHistory() {
     const del = el("button", { type: "button", class: "del", "aria-label": "Supprimer cette conversation", html: ICON.x });
     del.onclick = async () => {
       if (!del.dataset.sure) { del.dataset.sure = "1"; del.style.opacity = 1; del.style.background = "var(--red-s)"; del.style.color = "var(--red)"; setTimeout(() => { delete del.dataset.sure; del.style.background = ""; del.style.color = ""; }, 2500); return; }
-      await Convs.del(c.id); S.convs = S.convs.filter(x => x !== c); pushCloud();
+      await Convs.del(c.id); S.convs = S.convs.filter(x => x !== c); cloud.drop([c.id]); pushCloud();
       if (S.cur && S.cur.id === c.id) openConv(null); else renderHistory();
       toast("Conversation supprimée");
     };
     b.append(del); return b;
   };
-  const top = list.slice(0, cloud ? cloud.CLOUD_CONVS : 3), rest = list.slice(top.length);
+  const top = cloud && cloud.isAdmin() ? list : list.slice(0, cloud ? cloud.CLOUD_CONVS : 3), rest = list.slice(top.length);
   box.append(el("div", { class: "h-grp", html: ICON.cloud + "Sur ton compte" }), ...top.map(item));
   if (rest.length) box.append(el("div", { class: "h-grp", html: ICON.device + "Sur cet appareil" }), ...rest.map(item));
 }
@@ -503,14 +503,14 @@ function renderPrefs() {
   const E = window.ECOSYSTEM || {};
   const eco = $("#eco-links"); if (!eco.childElementCount) [["Admifreeble", "Les cours, fiches, flashcards et QCM", E.admifreeble], ["Scrollib", "Réviser en scrollant, comme sur TikTok", E.scrollib], ["Mieseg", "Calculer ses moyennes", E.mieseg]]
     .forEach(([n, d, u]) => u && eco.append(el("a", { href: u, target: "_blank", rel: "noopener" }, el("b", { text: n + " ↗" }), el("small", { text: d }))));
-  $("#hist-info").textContent = `${S.convs.filter(c => c.msgs.length).length} conversation(s). Les 3 dernières sont sur ton compte, les autres sur cet appareil.`;
+  $("#hist-info").textContent = `${S.convs.filter(c => c.msgs.length).length} conversation(s). ` + (cloud && cloud.isAdmin() ? "Compte admin : toutes sont enregistrées sur ton compte." : "Les 3 dernières sont sur ton compte, les autres sur cet appareil.");
 }
 $("#pref-eco").onchange = e => { S.prefs.eco = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
 $("#pref-voice").onchange = e => { S.prefs.voice = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
 $("#pref-sync").onchange = e => { S.prefs.sync = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); pushCloud(); toast(S.prefs.sync ? "Tes clés seront retrouvées sur tes autres appareils." : "Clés retirées de ton compte (gardées sur cet appareil)."); };
 $("#btn-clear").onclick = async e => {
   const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Confirmer ?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Tout effacer"; }, 3000); return; }
-  await Convs.clear(S.user.uid); S.convs = []; pushCloud(); openConv(null); renderPrefs(); toast("Historique effacé");
+  cloud.drop(S.convs.map(c => c.id)); await Convs.clear(S.user.uid); S.convs = []; pushCloud(); openConv(null); renderPrefs(); toast("Historique effacé");
 };
 $("#btn-logout").onclick = async () => { closeSheets(); stopAll(); await cloud.logout(); location.reload(); };
 
