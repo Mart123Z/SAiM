@@ -1,7 +1,7 @@
 rules_version = '2';
 // =====================================================================
 //  RÈGLES FIRESTORE DU PROJET « admifreeble »
-//  Un seul jeu de règles pour tout le projet : Admifreeble, Scrollib et SAiM.
+//  Un seul jeu de règles pour tout le projet : Admifreeble, Scrollib, SAiM et Moyennes IESEG.
 //  À coller en entier dans Firebase > Firestore Database > Règles > Publier.
 //  Tout ce qui n'est pas autorisé ci-dessous est refusé.
 // =====================================================================
@@ -73,6 +73,55 @@ service cloud.firestore {
       allow create, update: if isOwner(uid) && isAdmin()
         && request.resource.data.id == cid
         && request.resource.data.msgs is list;
+    }
+  }
+
+    // ---------------- MOYENNES IESEG (Mieseg) ----------------
+    // Tout est rangé sous mieseg/{uid} et miesegParents/{uid} : aucun lien avec les données
+    // d'Admifreeble, de Scrollib ou de SAiM.
+    function miesegParentOf(uid) {
+      return signedIn() && exists(/databases/$(database)/documents/mieseg/$(uid)/viewers/$(request.auth.uid));
+    }
+    function validSubject(d) {
+      return d.keys().hasOnly(['name', 'credits', 'position', 'grades'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.credits is number && d.credits >= 0 && d.credits <= 60
+        && d.position is number
+        && d.grades is list && d.grades.size() <= 50;
+    }
+
+    // Trace du transfert depuis l'ancien site (e-mail de l'ancien compte, date, nombre de notes).
+    match /mieseg/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['legacyEmail', 'legacyUid', 'importedAt', 'subjects', 'grades']);
+    }
+
+    // Matières et notes : l'étudiant lit et écrit ; un parent autorisé peut SEULEMENT lire.
+    match /mieseg/{uid}/subjects/{subjectId} {
+      allow read: if isOwner(uid) || miesegParentOf(uid);
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validSubject(request.resource.data);
+    }
+
+    // Autorisations parents : créées et retirées par l'étudiant.
+    match /mieseg/{uid}/viewers/{viewerId} {
+      allow read: if signedIn() && (request.auth.uid == uid || request.auth.uid == viewerId);
+      allow create: if isOwner(uid) && viewerId != uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.email.size() <= 200;
+      allow delete: if signedIn() && (request.auth.uid == uid || request.auth.uid == viewerId);
+    }
+
+    // Fiche d'un compte parent : quel étudiant il suit (seulement si l'étudiant l'a autorisé).
+    match /miesegParents/{parentId} {
+      allow read, delete: if isOwner(parentId);
+      allow create: if isOwner(parentId)
+        && request.resource.data.keys().hasOnly(['studentUid', 'studentName', 'createdAt'])
+        && request.resource.data.studentUid is string
+        && request.resource.data.studentName is string && request.resource.data.studentName.size() <= 80
+        && exists(/databases/$(database)/documents/mieseg/$(request.resource.data.studentUid)/viewers/$(parentId));
     }
   }
 }
