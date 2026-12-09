@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr" class="locked">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>SAiM</title>
+<meta name="description" content="SAiM : SAM, l'assistant de révision de l'écosystème Admifreeble.">
+<meta name="theme-color" content="#F4F4F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="SAiM">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="app.css?v=1">
+<script src="config.js?v=1"></script>
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/marked.min.js"></script>
+<script defer src="vendor/purify.min.js"></script>
+</head>
+<body>
+
+<!-- ================= Connexion (mêmes identifiants qu'Admifreeble et Scrollib) ================= -->
+<div id="gate" data-state="loading" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+  <div class="gate-card">
+    <div class="gate-sam" id="gate-sam"></div>
+    <h1 id="gate-title">SAiM</h1>
+    <p class="gate-sub">Connecte-toi avec ton compte <b>Admifreeble</b> (le même que sur Scrollib).</p>
+    <form id="gate-form" autocomplete="on" novalidate>
+      <label for="gate-user">Nom d’utilisateur</label>
+      <input id="gate-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="gate-pass">Mot de passe <button type="button" id="gate-eye" class="linkbtn">Afficher</button></label>
+      <input id="gate-pass" name="password" type="password" autocomplete="current-password" required>
+      <button id="gate-submit" class="btn-main" type="submit">Se connecter</button>
+    </form>
+    <p id="gate-msg" role="alert"></p>
+    <p class="gate-loading">Connexion…</p>
+    <button type="button" id="gate-retry" class="btn-ghost" hidden>Réessayer</button>
+    <p class="gate-foot">Pas encore de compte ? Crée-le sur <a id="gate-admi" target="_blank" rel="noopener">Admifreeble</a>.</p>
+  </div>
+</div>
+
+<!-- ================= Application ================= -->
+<div id="app" aria-hidden="true">
+  <header class="top">
+    <button type="button" class="btn-new" id="btn-new" aria-label="Nouvelle conversation" title="Nouvelle conversation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+    </button>
+    <button type="button" class="brand" id="btn-drawer" aria-label="Ouvrir l’historique des conversations" aria-expanded="false" aria-controls="drawer">SAiM</button>
+    <button type="button" class="model-pill" id="btn-model" aria-haspopup="dialog" title="Changer de modèle ou de clé">
+      <span class="dot"></span><span class="lbl">Ajouter une clé</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+    </button>
+  </header>
+
+  <main id="chat" aria-live="polite">
+    <div id="msgs"></div>
+  </main>
+
+  <footer id="composer">
+    <button type="button" class="btn-sam" id="btn-sam" aria-label="Parler avec SAM (mode conversation)" title="Parler avec SAM"></button>
+    <form id="ask" class="ask">
+      <textarea id="input" rows="1" placeholder="Demande à SAM…" aria-label="Ta question pour SAM" enterkeyhint="send"></textarea>
+    </form>
+    <button type="button" class="btn-send" id="btn-send" aria-label="Envoyer">
+      <svg class="i-send" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+    </button>
+  </footer>
+
+  <!-- Mode conversation : SAM en grand, on lui parle -->
+  <div id="convo" hidden>
+    <p class="convo-status" id="convo-status">Touche SAM pour parler</p>
+    <button type="button" class="convo-sam" id="convo-sam" aria-label="Parler à SAM"></button>
+    <div class="convo-row">
+      <button type="button" class="btn-round" id="convo-keyboard" aria-label="Revenir au clavier" title="Clavier">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>
+      </button>
+      <button type="button" class="btn-round" id="convo-mute" aria-pressed="false" aria-label="Couper la voix de SAM" title="Voix de SAM">
+        <svg class="i-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4zM16.5 8.5a5 5 0 0 1 0 7"/></svg>
+        <svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4zM17 9l5 6M22 9l-5 6"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= Tiroir : historique ================= -->
+<div class="scrim" id="scrim" hidden></div>
+<aside id="drawer" aria-label="Historique et réglages" aria-hidden="true">
+  <div class="drawer-head">
+    <button type="button" class="btn-new" id="drawer-new" aria-label="Nouvelle conversation">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+    </button>
+    <span class="brand">SAiM</span>
+  </div>
+  <label class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input id="kb-search" type="search" placeholder="Chercher une notion dans les cours" aria-label="Chercher une notion dans les cours (sans IA, gratuit)">
+  </label>
+  <div id="kb-results" hidden></div>
+  <nav id="history" aria-label="Conversations"></nav>
+  <button type="button" class="account" id="btn-settings">
+    <span class="avatar" id="avatar"></span>
+    <span class="acc-txt"><b class="acct-name">…</b><small>Clés d’API, modèles, réglages</small></span>
+  </button>
+</aside>
+
+<!-- ================= Réglages ================= -->
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h2 id="sheet-title">Réglages</h2>
+      <button type="button" class="btn-round" data-close aria-label="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="keys" aria-selected="true">Clés d’API</button>
+      <button role="tab" data-tab="guide" aria-selected="false">Où trouver une clé ?</button>
+      <button role="tab" data-tab="prefs" aria-selected="false">Préférences</button>
+    </div>
+
+    <section data-panel="keys">
+      <p class="hint">Colle une clé : SAM reconnaît le fournisseur tout seul. Tu peux en ajouter plusieurs et passer de l’une à l’autre. <b>Les clés restent sur cet appareil</b> et ne sont envoyées qu’au fournisseur.</p>
+      <form id="key-form" class="key-form" autocomplete="off">
+        <input id="key-input" type="password" placeholder="Colle ta clé d’API ici" aria-label="Clé d’API" spellcheck="false" autocapitalize="none">
+        <button type="submit" class="btn-main" id="key-add">Ajouter</button>
+      </form>
+      <p id="key-detect" class="detect" aria-live="polite"></p>
+      <div id="keys"></div>
+    </section>
+
+    <section data-panel="guide" hidden>
+      <p class="hint">Les fournisseurs <b>gratuits</b> d’abord. Une seule clé suffit ; en avoir deux permet de changer quand un quota gratuit est atteint.</p>
+      <div id="guide"></div>
+    </section>
+
+    <section data-panel="prefs" hidden>
+      <div class="pref">
+        <div><b>Réponses économes</b><small>Moins d’extraits de cours et d’historique envoyés : consomme moins de crédits.</small></div>
+        <input type="checkbox" id="pref-eco" role="switch">
+      </div>
+      <div class="pref">
+        <div><b>Voix de SAM en mode conversation</b><small>Lecture à voix haute par ton navigateur (gratuit).</small></div>
+        <input type="checkbox" id="pref-voice" role="switch" checked>
+      </div>
+      <div class="pref">
+        <div><b>Retrouver mes clés sur mes autres appareils</b><small>Les clés sont alors gardées sur ton compte (visibles par toi seul). Désactivé par défaut.</small></div>
+        <input type="checkbox" id="pref-sync" role="switch">
+      </div>
+      <div class="pref">
+        <div><b>Historique</b><small id="hist-info">Les 3 dernières conversations sont sur ton compte, les autres sur cet appareil.</small></div>
+        <button type="button" class="btn-ghost" id="btn-clear">Tout effacer</button>
+      </div>
+      <h3>L’écosystème</h3>
+      <div class="eco" id="eco-links"></div>
+      <div class="pref">
+        <div><b>Compte</b><small>Connecté en tant que <span class="acct-name">…</span></small></div>
+        <button type="button" class="btn-ghost" id="btn-logout">Se déconnecter</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- Sélecteur rapide : clé + modèle -->
+<div id="picker" class="sheet" role="dialog" aria-modal="true" aria-labelledby="picker-title" hidden>
+  <div class="sheet-card small">
+    <div class="sheet-head">
+      <h2 id="picker-title">Modèle utilisé</h2>
+      <button type="button" class="btn-round" data-close aria-label="Fermer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="picker-list"></div>
+    <button type="button" class="btn-ghost wide" id="picker-manage">Gérer mes clés d’API</button>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/main.js?v=1"></script>
+</body>
+</html>

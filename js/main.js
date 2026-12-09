@@ -1,0 +1,512 @@
+/* SAiM : l'application (interface, conversations, clés d'API, mode conversation). */
+import { samSVG, samState, startBlinking } from "./sam.js";
+import { PROVIDERS, byId, detect, identify, listModels, chat, explain } from "./providers.js";
+import { Convs, Local, uidGen } from "./store.js";
+import { KB } from "./kb.js";
+import { buildRequest } from "./prompt.js";
+import { renderMarkdown, speakable, scrub } from "./render.js";
+import { createVoice, speak, stopSpeaking, isSpeaking, canListen } from "./voice.js";
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) { const v = attrs[k]; if (v == null || v === false) continue; if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v); } kids.flat().forEach(c => c != null && e.append(c.nodeType ? c : document.createTextNode(c))); return e; };
+const ICON = {
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  redo: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>',
+  speak: '<svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4zM16.5 8.5a5 5 0 0 1 0 7"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/></svg>',
+  device: '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>'
+};
+
+/* ---------------- État ---------------- */
+const S = { user: null, convs: [], cur: null, keys: [], active: null, prefs: {}, busy: null, voiceTurn: false, cloud: null };
+
+/* ---------------- Démarrage ---------------- */
+$("#gate-sam").innerHTML = samSVG("draw s-idle");
+$("#gate-admi").href = (window.ECOSYSTEM || {}).admifreeble || "#";
+$("#btn-sam").innerHTML = samSVG("s-idle");
+$("#convo-sam").innerHTML = samSVG("s-idle");
+startBlinking();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+
+let cloud = null;
+import("./cloud.js").then(m => {
+  cloud = m;
+  m.initCloud(onUser);
+}).catch(() => gate("form", "Impossible de charger la connexion. Vérifie ta connexion internet puis recharge la page."));
+
+function gate(state, msg) {
+  document.documentElement.classList.add("locked");
+  $("#gate").dataset.state = state;
+  if (msg !== undefined) $("#gate-msg").textContent = msg;
+}
+$("#gate-eye").onclick = () => { const p = $("#gate-pass"); const show = p.type === "password"; p.type = show ? "text" : "password"; $("#gate-eye").textContent = show ? "Masquer" : "Afficher"; };
+$("#gate-form").onsubmit = async e => {
+  e.preventDefault();
+  if (!cloud) return;
+  const b = $("#gate-submit"); b.disabled = true; $("#gate-msg").textContent = "Connexion…";
+  try { await cloud.login($("#gate-user").value, $("#gate-pass").value); }
+  catch (err) { $("#gate-msg").textContent = cloud.authError(err); samState($("#gate-sam"), "error"); }
+  finally { b.disabled = false; }
+};
+$("#gate-retry").onclick = () => location.reload();
+
+async function onUser(u) {
+  if (!u) {
+    S.user = null; S.convs = []; S.cur = null;
+    gate("form", ""); setTimeout(() => $("#gate-user").focus(), 60);
+    return;
+  }
+  gate("loading", "");
+  S.user = u;
+  S.prefs = Local.prefs(u.uid);
+  S.keys = Local.keys(u.uid);
+  S.active = Local.active(u.uid);
+  $$(".acct-name").forEach(x => x.textContent = u.name);
+  $("#avatar").textContent = u.name.slice(0, 1);
+  // 1 lecture Firebase : les 3 dernières conversations (+ clés si synchronisées)
+  try {
+    const d = await cloud.pull();
+    if (d) {
+      const local = await Convs.all(u.uid);
+      for (const c of d.convs || []) {
+        const l = local.find(x => x.id === c.id);
+        if (!l || (c.updated || 0) > (l.updated || 0)) await Convs.put(Object.assign({}, c, { uid: u.uid }));
+      }
+      if (d.keys && d.keys.length) {
+        S.prefs.sync = true;
+        d.keys.forEach(k => { if (!S.keys.some(x => x.key === k.key)) S.keys.push({ id: k.id || uidGen(), p: k.p, key: k.key, model: k.model, label: k.label, models: [] }); });
+        Local.setKeys(u.uid, S.keys); Local.setPrefs(u.uid, S.prefs);
+      }
+    }
+  } catch (e) { toast("Hors ligne : historique de cet appareil seulement."); }
+  S.convs = await Convs.all(u.uid);
+  if (S.active && !S.keys.some(k => k.id === S.active.key)) S.active = null;
+  if (!S.active && S.keys.length) setActive(S.keys[0].id, S.keys[0].model);
+  document.documentElement.classList.remove("locked");
+  $("#gate").dataset.state = "off";
+  $("#app").setAttribute("aria-hidden", "false");
+  KB.load().then(() => { if (!S.cur || !S.cur.msgs.length) showHello(); }).catch(() => toast("Les cours n’ont pas pu être chargés."));
+  updatePill();
+  renderHistory();
+  openConv(S.convs[0] && S.convs[0].msgs.length && Date.now() - S.convs[0].updated < 6 * 3600e3 ? S.convs[0].id : null);
+  refreshModelsQuietly();
+}
+
+/* ---------------- Clés & modèles ---------------- */
+function saveKeys() {
+  Local.setKeys(S.user.uid, S.keys.map(k => ({ id: k.id, p: k.p, key: k.key, model: k.model, label: k.label, models: k.models || [], err: k.err })));
+  if (S.prefs.sync) pushCloud();
+}
+function setActive(keyId, model) {
+  const k = S.keys.find(x => x.id === keyId); if (!k) return;
+  if (model) k.model = model;
+  S.active = { key: k.id, model: k.model };
+  Local.setActive(S.user.uid, S.active);
+  saveKeys(); updatePill();
+}
+function activeKey() { return S.active && S.keys.find(k => k.id === S.active.key) || null; }
+const shortModel = m => String(m || "").replace(/^models\//, "").replace(/^[\w.-]+\//, "").replace(/-(latest|preview|instruct|versatile)$/i, "").replace(/:free$/, " (gratuit)");
+function updatePill() {
+  const k = activeKey(), pill = $("#btn-model");
+  pill.classList.toggle("ok", !!k && !k.err);
+  pill.classList.toggle("warn", !!k && !!k.err);
+  $(".lbl", pill).textContent = k ? shortModel(k.model) : "Ajouter une clé";
+  pill.title = k ? byId(k.p).name + " · " + k.model : "Ajouter une clé d’API";
+}
+async function refreshModelsQuietly() {
+  for (const k of S.keys) {
+    if (k.models && k.models.length && k.checked && Date.now() - k.checked < 3 * 864e5) continue;
+    const p = byId(k.p); if (!p) continue;
+    try { k.models = await listModels(p, k.key); k.checked = Date.now(); k.err = null; if (!k.model || !k.models.some(m => m.id === k.model)) k.model = k.models[0].id; }
+    catch (e) { if (e.kind === "auth") k.err = explain(e, p); }
+  }
+  saveKeys(); updatePill();
+}
+
+/* ---------------- Conversations ---------------- */
+function newConv() { return { id: uidGen(), uid: S.user.uid, title: "", created: Date.now(), updated: Date.now(), msgs: [] }; }
+function openConv(id) {
+  stopAll();
+  S.cur = (id && S.convs.find(c => c.id === id)) || newConv();
+  renderAll();
+  renderHistory();
+  closeDrawer();
+}
+async function saveConv(c, push = true) {
+  c.updated = Date.now();
+  if (!c.title) { const f = c.msgs.find(m => m.r === "u"); if (f) c.title = stripMode(f.t).replace(/\s+/g, " ").slice(0, 60); }
+  if (!S.convs.includes(c)) S.convs.unshift(c);
+  S.convs.sort((a, b) => b.updated - a.updated);
+  await Convs.put(c);
+  renderHistory();
+  if (push) pushCloud();
+}
+function pushCloud() {
+  if (!cloud || !S.user) return;
+  cloud.schedule({ convs: S.convs.filter(c => c.msgs.length), prefs: { sync: !!S.prefs.sync }, keys: S.keys });
+}
+const MODE_RE = /^\[Mode exercice : ([^\]]+)\]\s*/;
+const stripMode = t => String(t || "").replace(MODE_RE, "");
+
+/* ---------------- Affichage des messages ---------------- */
+const chatEl = $("#chat"), msgsEl = $("#msgs");
+function renderAll() {
+  msgsEl.innerHTML = "";
+  if (!S.cur.msgs.length) { showHello(); return; }
+  S.cur.msgs.forEach((m, i) => msgsEl.append(m.r === "u" ? userNode(m) : samNode(m, i)));
+  requestAnimationFrame(() => chatEl.scrollTop = chatEl.scrollHeight);
+}
+function userNode(m) {
+  const node = el("div", { class: "m-user" });
+  const mm = MODE_RE.exec(m.t);
+  if (mm) {
+    const labels = { reponse: "La réponse", "réponse": "La réponse", detail: "Le détail", "détail": "Le détail", methode: "La méthode", "méthode": "La méthode" };
+    node.append(el("div", { class: "chips" }, mm[1].split(/\s*\+\s*/).map(x => el("span", { class: "chip", text: labels[x.trim()] || x }))));
+    const rest = stripMode(m.t); if (rest) node.append(el("div", { text: rest }));
+  } else node.textContent = m.t;
+  return node;
+}
+function samNode(m, i) {
+  const body = el("div", { class: "m-body md" });
+  const wrap = el("div", { class: "m-sam" }, el("div", { class: "who", html: samSVG() }), el("div", {}, body, footer(m, i)));
+  m._cache = m._cache || new Map();
+  if (m.err) body.replaceWith(errNode(m));
+  else renderMarkdown(body, m.t, ctxFor(m, i));
+  return wrap;
+}
+function ctxFor(m, i) {
+  const later = S.cur.msgs.slice(i + 1).some(x => x.r === "u");
+  return { cache: m._cache, choiceDone: later, onChoice: (modes) => sendMessage("[Mode exercice : " + modes.map(x => ({ reponse: "réponse", detail: "détail", methode: "méthode" }[x])).join(" + ") + "]") };
+}
+function footer(m, i) {
+  const f = el("div", { class: "m-foot" });
+  if (m.err) return f;
+  f.append(el("button", { type: "button", title: "Copier", html: ICON.copy + "Copier", onclick: e => { navigator.clipboard && navigator.clipboard.writeText(m.t); flash(e.currentTarget, "Copié"); } }));
+  f.append(el("button", { type: "button", title: "Écouter", html: ICON.speak + "Écouter", onclick: () => isSpeaking() ? stopSpeaking() : speak(speakable(m.t)) }));
+  if (i === S.cur.msgs.length - 1) f.append(el("button", { type: "button", title: "Régénérer", html: ICON.redo + "Autre réponse", onclick: () => regenerate() }));
+  if (m.model) f.append(el("span", { class: "m-meta", text: shortModel(m.model) }));
+  return f;
+}
+function flash(btn, txt) { const o = btn.innerHTML; btn.lastChild.textContent = txt; setTimeout(() => btn.innerHTML = o, 1400); }
+function errNode(m) {
+  const box = el("div", { class: "m-err" }, el("b", { text: "SAM n’a pas pu répondre. " }), m.err);
+  const row = el("div", { class: "row" });
+  row.append(el("button", { type: "button", class: "btn-ghost", text: "Réessayer", onclick: () => regenerate() }));
+  S.keys.filter(k => k.id !== (S.active && S.active.key)).slice(0, 2).forEach(k => row.append(el("button", { type: "button", class: "btn-ghost", text: "Essayer avec " + byId(k.p).name, onclick: () => { setActive(k.id); regenerate(); } })));
+  row.append(el("button", { type: "button", class: "btn-ghost", text: "Changer de modèle", onclick: openPicker }));
+  box.append(row);
+  return box;
+}
+function showHello() {
+  if (S.cur && S.cur.msgs.length) return;
+  msgsEl.innerHTML = "";
+  const name = S.user ? S.user.name : "";
+  const hello = el("div", { class: "hello" }, el("div", { class: "big", html: samSVG("draw s-idle") }),
+    el("h2", { text: "Salut" + (name ? " " + name : "") + ", moi c’est SAM !" }),
+    el("p", { text: "Je connais tous les cours d’Admifreeble. Pose-moi une question, donne-moi un exercice ou demande-moi un QCM : je te dis toujours d’où vient la réponse." }));
+  if (!S.keys.length) hello.append(el("div", { class: "needkey" }, el("b", { text: "Pour discuter, ajoute une clé d’API (gratuite)" }),
+    el("p", { text: "Google Gemini ou Groq : 2 minutes, sans carte bancaire. Les clés restent sur ton appareil." }),
+    el("button", { type: "button", class: "btn-main", text: "Ajouter une clé gratuite", onclick: () => openSettings("guide") })));
+  const sug = [["Comprendre", "Explique-moi le modèle IS-LM avec un schéma"], ["Exercice", "Détermine le domaine de définition de f(x) = √((x−2)/(x+1))"],
+    ["Situer", "Montre-moi sur une carte les comptoirs portugais en Asie"], ["S’entraîner", "Fais-moi un QCM sur les libertés publiques"],
+    ["Retrouver", "Où est-ce qu’on a vu la courbe de Lorenz ?"], ["L’écosystème", "À quoi sert Scrollib et comment l’utiliser ?"]];
+  hello.append(el("div", { class: "sugg" }, sug.map(([t, q]) => el("button", { type: "button", onclick: () => sendMessage(q) }, el("b", { text: t }), q))));
+  msgsEl.append(hello);
+}
+
+/* ---------------- Envoi ---------------- */
+const input = $("#input"), sendBtn = $("#btn-send");
+function grow() { input.style.height = "auto"; input.style.height = Math.min(160, input.scrollHeight) + "px"; sendBtn.classList.toggle("ready", !!input.value.trim()); }
+input.addEventListener("input", grow);
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); submit(); } });
+$("#ask").onsubmit = e => { e.preventDefault(); submit(); };
+sendBtn.onclick = () => S.busy ? stopAll() : submit();
+function submit() { const t = input.value.trim(); if (!t || S.busy) return; input.value = ""; grow(); sendMessage(t); }
+
+async function sendMessage(text, opts = {}) {
+  if (S.busy) return;
+  if (!activeKey()) { toast("Ajoute d’abord une clé d’API."); openSettings(S.keys.length ? "keys" : "guide"); return; }
+  if (msgsEl.querySelector(".hello")) msgsEl.innerHTML = "";
+  const m = { r: "u", t: text, ts: Date.now() }; if (opts.voice) m.voice = 1;
+  S.cur.msgs.push(m);
+  msgsEl.append(userNode(m));
+  await saveConv(S.cur, false);
+  answer(opts);
+}
+function regenerate() {
+  if (S.busy) return;
+  const last = S.cur.msgs[S.cur.msgs.length - 1];
+  if (last && last.r === "a") S.cur.msgs.pop();
+  renderAll();
+  answer({ voice: S.voiceTurn });
+}
+
+async function answer(opts = {}) {
+  const k = activeKey(), p = k && byId(k.p);
+  if (!k) return;
+  await KB.load().catch(() => {});
+  const conv = S.cur;
+  const a = { r: "a", t: "", ts: Date.now(), model: k.model, _cache: new Map() };
+  const node = samNode(Object.assign({}, a, { t: "" }), conv.msgs.length);
+  const body = $(".m-body", node); body.classList.add("pending", "cursor"); body.textContent = "";
+  $(".m-foot", node).hidden = true;
+  msgsEl.append(node); scrollDown(true);
+  const ctl = new AbortController();
+  S.busy = ctl; sendBtn.classList.add("busy"); setSam("think");
+  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name });
+  let raf = 0;
+  const paint = () => { raf = 0; body.classList.remove("pending"); renderMarkdown(body, a.t, { cache: a._cache, choiceDone: true }); body.classList.add("cursor"); scrollDown(); };
+  try {
+    await chat({ provider: p, key: k.key, model: k.model, system, messages, signal: ctl.signal,
+      onText: (_, all) => { a.t = all; if (!raf) raf = requestAnimationFrame(paint); } });
+    if (!a.t.trim()) throw Object.assign(new Error("Réponse vide"), { kind: "empty" });
+  } catch (e) {
+    if (e.name === "AbortError") { if (!a.t) a.t = "_(Réponse arrêtée.)_"; }
+    else { a.err = e.kind === "empty" ? "Le modèle a renvoyé une réponse vide. Réessaie ou change de modèle." : explain(e, p); if (e.kind === "auth") { k.err = a.err; saveKeys(); updatePill(); } }
+  } finally {
+    cancelAnimationFrame(raf);
+    S.busy = null; sendBtn.classList.remove("busy"); setSam(null);
+  }
+  if (conv !== S.cur) { if (!a.err) { conv.msgs.push(stripTmp(a)); saveConv(conv); } return; }
+  const idx = conv.msgs.length;
+  if (!a.err) conv.msgs.push(stripTmp(a)); else samState($("#btn-sam"), "error");
+  const fresh = a.err ? el("div", { class: "m-sam" }, el("div", { class: "who", html: samSVG() }), errNode(a)) : samNode(conv.msgs[idx], idx);
+  if (!a.err) conv.msgs[idx]._cache = a._cache;
+  node.replaceWith(fresh);
+  if (!a.err) { await saveConv(conv); samState($("#btn-sam"), "happy"); }
+  scrollDown();
+  if (opts.voice && !a.err) talkBack(a.t);
+  else if (opts.voice) setConvo("idle", "Je n’ai pas pu répondre. Touche-moi pour réessayer.");
+}
+const stripTmp = a => { const o = { r: a.r, t: a.t, ts: a.ts, model: a.model }; return o; };
+function stopAll() { if (S.busy) S.busy.abort(); stopSpeaking(); voice.cancel(); }
+let stick = true;
+chatEl.addEventListener("scroll", () => { stick = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 120; });
+function scrollDown(force) { if (force || stick) chatEl.scrollTop = chatEl.scrollHeight; }
+function setSam(state) { samState($("#btn-sam"), state || "idle"); if (!$("#convo").hidden) samState($("#convo-sam"), state || "idle"); }
+
+/* ---------------- Mode conversation (on parle à SAM) ---------------- */
+const voice = createVoice({
+  onInterim: t => setConvo("listen", "« " + t + " »"),
+  onFinal: t => { setConvo("think", "« " + t + " »"); S.voiceTurn = true; sendMessage(t, { voice: true }); },
+  onState: st => {
+    if (st === "listen") setConvo("listen", "Je t’écoute…");
+    else if (st === "denied") setConvo("idle", "Autorise le micro pour parler à SAM (réglages du navigateur).");
+    else if (st === "nospeech") setConvo("idle", "Je n’ai rien entendu. Touche-moi pour réessayer.");
+    else setConvo("idle", "Touche SAM pour parler");
+  }
+});
+function setConvo(state, text) {
+  const b = $("#convo-sam");
+  samState(b, state === "idle" ? "idle" : state);
+  b.classList.toggle("on", state === "listen");
+  if (text != null) $("#convo-status").textContent = text;
+}
+$("#btn-sam").onclick = () => {
+  samState($("#btn-sam"), "wake");
+  setTimeout(enterConvo, 380);
+};
+function enterConvo() {
+  $("#app").classList.add("talking"); $("#convo").hidden = false;
+  samState($("#convo-sam"), "wake");
+  $("#convo-mute").setAttribute("aria-pressed", String(!S.prefs.voice));
+  if (!canListen) setConvo("idle", "La dictée vocale n’existe pas sur ce navigateur (essaie Chrome ou Safari). Tu peux écrire avec le clavier.");
+  else setConvo("idle", "Touche SAM pour parler");
+}
+function exitConvo() { voice.cancel(); stopSpeaking(); $("#app").classList.remove("talking"); $("#convo").hidden = true; S.voiceTurn = false; input.focus(); }
+$("#convo-keyboard").onclick = exitConvo;
+$("#convo-mute").onclick = () => { S.prefs.voice = !S.prefs.voice; Local.setPrefs(S.user.uid, S.prefs); $("#convo-mute").setAttribute("aria-pressed", String(!S.prefs.voice)); $("#pref-voice").checked = S.prefs.voice; if (!S.prefs.voice) stopSpeaking(); };
+$("#convo-sam").onclick = () => {
+  if (S.busy) { stopAll(); setConvo("idle", "Réponse arrêtée."); return; }
+  if (isSpeaking()) { stopSpeaking(); setConvo("idle", "Touche SAM pour parler"); return; }
+  if (voice.listening) { voice.stop(); return; }
+  if (!activeKey()) { openSettings("guide"); return; }
+  if (!canListen) { samState($("#convo-sam"), "wake"); return; }
+  voice.listen(navigator.language && /^(en|es)/.test(navigator.language) ? navigator.language : "fr-FR");
+};
+function talkBack(text) {
+  if (!S.prefs.voice) { setConvo("idle", "Touche SAM pour répondre"); return; }
+  const say = speakable(text);
+  speak(say, { onStart: () => setConvo("speak", "SAM te répond…"), onEnd: () => {
+    setConvo("idle", "Touche SAM pour parler");
+    if (!$("#convo").hidden && canListen && S.voiceTurn) setTimeout(() => { if (!S.busy && !isSpeaking() && !$("#convo").hidden) voice.listen(); }, 350);
+  } });
+}
+
+/* ---------------- Tiroir (historique) ---------------- */
+const drawer = $("#drawer"), scrim = $("#scrim");
+function openDrawer() { drawer.classList.add("open"); drawer.setAttribute("aria-hidden", "false"); scrim.hidden = false; $("#btn-drawer").setAttribute("aria-expanded", "true"); renderHistory(); }
+function closeDrawer() { drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); scrim.hidden = true; $("#btn-drawer").setAttribute("aria-expanded", "false"); }
+$("#btn-drawer").onclick = openDrawer; scrim.onclick = closeDrawer;
+$("#btn-new").onclick = () => openConv(null);
+$("#drawer-new").onclick = () => openConv(null);
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeDrawer(); closeSheets(); } });
+let tx0 = null;
+document.addEventListener("touchstart", e => { const t = e.touches[0]; tx0 = (t.clientX < 22 && !drawer.classList.contains("open")) || drawer.classList.contains("open") ? { x: t.clientX, y: t.clientY, open: drawer.classList.contains("open") } : null; }, { passive: true });
+document.addEventListener("touchend", e => { if (!tx0) return; const t = e.changedTouches[0], dx = t.clientX - tx0.x, dy = Math.abs(t.clientY - tx0.y); if (dy < 60) { if (!tx0.open && dx > 60) openDrawer(); if (tx0.open && dx < -70) closeDrawer(); } tx0 = null; }, { passive: true });
+
+function renderHistory() {
+  const box = $("#history"); box.innerHTML = "";
+  const list = S.convs.filter(c => c.msgs.length);
+  if (!list.length) { box.append(el("p", { class: "h-empty", text: "Tes conversations apparaîtront ici." })); return; }
+  const item = c => {
+    const b = el("div", { class: "h-item" + (S.cur && c.id === S.cur.id ? " on" : ""), role: "button", tabindex: "0", title: c.title },
+      el("span", { class: "ttl", text: c.title || "Conversation" }));
+    b.onclick = e => { if (!e.target.closest(".del")) openConv(c.id); };
+    b.onkeydown = e => { if (e.key === "Enter") openConv(c.id); };
+    const del = el("button", { type: "button", class: "del", "aria-label": "Supprimer cette conversation", html: ICON.x });
+    del.onclick = async () => {
+      if (!del.dataset.sure) { del.dataset.sure = "1"; del.style.opacity = 1; del.style.background = "var(--red-s)"; del.style.color = "var(--red)"; setTimeout(() => { delete del.dataset.sure; del.style.background = ""; del.style.color = ""; }, 2500); return; }
+      await Convs.del(c.id); S.convs = S.convs.filter(x => x !== c); pushCloud();
+      if (S.cur && S.cur.id === c.id) openConv(null); else renderHistory();
+      toast("Conversation supprimée");
+    };
+    b.append(del); return b;
+  };
+  const top = list.slice(0, cloud ? cloud.CLOUD_CONVS : 3), rest = list.slice(top.length);
+  box.append(el("div", { class: "h-grp", html: ICON.cloud + "Sur ton compte" }), ...top.map(item));
+  if (rest.length) box.append(el("div", { class: "h-grp", html: ICON.device + "Sur cet appareil" }), ...rest.map(item));
+}
+
+/* Recherche locale d'une notion (sans IA, gratuite) */
+let qT = null;
+$("#kb-search").addEventListener("input", e => { clearTimeout(qT); qT = setTimeout(() => kbSearch(e.target.value), 160); });
+async function kbSearch(q) {
+  const box = $("#kb-results");
+  if (q.trim().length < 2) { box.hidden = true; return; }
+  await KB.load();
+  const hits = KB.search(q, { k: 8, perChapter: 1 });
+  box.innerHTML = ""; box.hidden = false;
+  if (!hits.length) { box.append(el("p", { class: "h-empty", text: "Rien trouvé dans les cours." })); return; }
+  const words = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+  hits.forEach(hh => {
+    const info = KB.chapter(hh.ch); if (!info) return;
+    const t = hh.t.replace(/\s+/g, " "); const i = Math.max(0, words.map(w => t.toLowerCase().indexOf(w)).filter(x => x >= 0).sort((a, b) => a - b)[0] - 40 || 0);
+    const snip = el("span"); snip.textContent = (i > 0 ? "…" : "") + t.slice(i, i + 160) + "…";
+    box.append(el("a", { class: "kbr", href: KB.link(hh.ch), target: "_blank", rel: "noopener", style: `--cc:${info.c.color}` },
+      el("small", { text: info.c.short + " · " + info.ch.label }), el("b", { text: info.ch.title + (hh.s ? " › " + hh.s : "") }), snip));
+  });
+  box.append(el("button", { type: "button", class: "btn-ghost wide", text: "Demander à SAM", onclick: () => { closeDrawer(); sendMessage("Est-ce que la notion « " + q.trim() + " » a été vue en cours ? Où ?"); } }));
+}
+
+/* ---------------- Réglages ---------------- */
+function openSettings(tab = "keys") {
+  closeDrawer();
+  $("#sheet").hidden = false; selectTab(tab);
+  renderKeys(); renderGuide(); renderPrefs();
+}
+function closeSheets() { $$(".sheet").forEach(x => x.hidden = true); }
+$$(".sheet").forEach(sh => { sh.addEventListener("click", e => { if (e.target === sh || e.target.closest("[data-close]")) sh.hidden = true; }); });
+$("#btn-settings").onclick = () => openSettings("keys");
+function selectTab(t) { $$("#sheet [role=tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t))); $$("#sheet [data-panel]").forEach(p => p.hidden = p.dataset.panel !== t); }
+$$("#sheet [role=tab]").forEach(b => b.onclick = () => selectTab(b.dataset.tab));
+
+const keyInput = $("#key-input"), detectEl = $("#key-detect");
+keyInput.addEventListener("input", () => {
+  const c = detect(keyInput.value);
+  detectEl.className = "detect";
+  detectEl.innerHTML = "";
+  if (!keyInput.value.trim()) return;
+  if (!c.length) { detectEl.textContent = keyInput.value.trim().length < 20 ? "…" : "Fournisseur non reconnu. Vérifie la clé."; return; }
+  detectEl.append("Fournisseur détecté : ", el("b", { text: c.map(p => p.name).join(" ou ") }), c.length > 1 ? " (vérification à l’ajout)" : "");
+});
+$("#key-form").onsubmit = async e => {
+  e.preventDefault();
+  const key = keyInput.value.trim(); if (!key) return;
+  if (S.keys.some(k => k.key === key)) { detectEl.textContent = "Cette clé est déjà enregistrée."; return; }
+  const btn = $("#key-add"); btn.disabled = true; detectEl.className = "detect"; detectEl.textContent = "Vérification de la clé…";
+  try {
+    const { provider, models } = await identify(key);
+    const k = { id: uidGen(), p: provider.id, key, model: models[0].id, models, checked: Date.now(), label: "" };
+    S.keys.push(k); keyInput.value = "";
+    setActive(k.id, k.model);
+    detectEl.textContent = ""; detectEl.append("✅ Clé ", el("b", { text: provider.name }), " ajoutée · " + models.length + " modèle" + (models.length > 1 ? "s" : "") + " disponible" + (models.length > 1 ? "s" : "") + ".");
+    renderKeys(); samState($("#btn-sam"), "happy");
+    if (S.cur && !S.cur.msgs.length) showHello();
+  } catch (err) {
+    const c = detect(key)[0];
+    detectEl.className = "detect bad"; detectEl.textContent = explain(err, c);
+  } finally { btn.disabled = false; }
+};
+function renderKeys() {
+  const box = $("#keys"); box.innerHTML = "";
+  if (!S.keys.length) { box.append(el("p", { class: "hint", text: "Aucune clé pour l’instant. Va dans « Où trouver une clé ? » : Google Gemini et Groq sont gratuits." })); return; }
+  S.keys.forEach(k => {
+    const p = byId(k.p); if (!p) return;
+    const on = S.active && S.active.key === k.id;
+    const sel = el("select", { "aria-label": "Modèle " + p.name });
+    const models = k.models && k.models.length ? k.models : [{ id: k.model, name: k.model }];
+    models.forEach(m => sel.append(el("option", { value: m.id, text: shortModel(m.id) + (m.free ? " · gratuit" : "") + (m === models[0] ? " (conseillé)" : "") })));
+    sel.value = k.model;
+    sel.onchange = () => { k.model = sel.value; if (on) setActive(k.id, k.model); else saveKeys(); };
+    const card = el("div", { class: "kcard" + (on ? " on" : "") },
+      el("div", { class: "row1" }, el("span", { class: "logo", style: `--pc:${p.color}`, text: p.short }),
+        el("span", { class: "nm" }, el("b", { text: p.name + " " }), el("small", { text: k.key.slice(0, 6) + "…" + k.key.slice(-4) })),
+        el("span", { class: "tag" + (p.free ? "" : " paid"), text: p.free ? "Gratuit" : "Payant" }),
+        el("button", { type: "button", class: "x", "aria-label": "Supprimer la clé " + p.name, html: ICON.x, onclick: () => {
+          if (!confirmBtn(card)) return;
+          S.keys = S.keys.filter(x => x !== k);
+          if (on) { S.active = null; if (S.keys[0]) setActive(S.keys[0].id); else { Local.setActive(S.user.uid, null); updatePill(); } }
+          saveKeys(); renderKeys(); } })),
+      el("div", { class: "row2" }, sel, on ? el("span", { class: "use", text: "✓ Utilisée" }) : el("button", { type: "button", class: "btn-ghost", text: "Utiliser", onclick: () => { setActive(k.id, k.model); renderKeys(); } })),
+      k.err ? el("div", { class: "st bad", text: k.err }) : null);
+    box.append(card);
+  });
+}
+function confirmBtn(card) { if (card.dataset.sure) return true; card.dataset.sure = 1; toast("Touche encore × pour supprimer la clé"); setTimeout(() => delete card.dataset.sure, 3000); return false; }
+function renderGuide() {
+  const box = $("#guide"); if (box.childElementCount) return;
+  const block = list => list.map(p => {
+    const d = el("details", { class: "guide-p" },
+      el("summary", {}, el("span", { class: "logo", style: `--pc:${p.color};width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:14px;background:${p.color}`, text: p.short }),
+        el("span", { class: "nm" }, el("b", { text: p.name }), el("small", { text: p.best || (p.free ? "Gratuit" : "Payant") })),
+        el("span", { class: "tag" + (p.free ? "" : " paid"), text: p.free ? "Gratuit" : "Payant" })),
+      el("ol", {}, p.steps.map(t => el("li", { text: t }))),
+      el("a", { href: p.url, target: "_blank", rel: "noopener", class: "btn-ghost", style: "display:inline-block;text-decoration:none;color:var(--ink);margin-top:4px", text: "Ouvrir " + p.where + " ↗" }),
+      el("div", { class: "lim", text: p.limits }));
+    return d;
+  });
+  box.append(el("div", { class: "guide-sec", text: "Gratuits" }), ...block(PROVIDERS.filter(p => p.free)),
+    el("div", { class: "guide-sec", text: "Payants (à l’usage)" }), ...block(PROVIDERS.filter(p => !p.free)),
+    el("p", { class: "hint", style: "margin-top:14px", text: "Astuce : ajoute deux clés gratuites (par exemple Gemini et Groq). Quand une limite gratuite est atteinte, SAM te propose de passer sur l’autre en un clic." }));
+  box.querySelector("details").open = true;
+}
+function renderPrefs() {
+  $("#pref-eco").checked = !!S.prefs.eco; $("#pref-voice").checked = S.prefs.voice !== false; $("#pref-sync").checked = !!S.prefs.sync;
+  const E = window.ECOSYSTEM || {};
+  const eco = $("#eco-links"); if (!eco.childElementCount) [["Admifreeble", "Les cours, fiches, flashcards et QCM", E.admifreeble], ["Scrollib", "Réviser en scrollant, comme sur TikTok", E.scrollib], ["Mieseg", "Calculer ses moyennes", E.mieseg]]
+    .forEach(([n, d, u]) => u && eco.append(el("a", { href: u, target: "_blank", rel: "noopener" }, el("b", { text: n + " ↗" }), el("small", { text: d }))));
+  $("#hist-info").textContent = `${S.convs.filter(c => c.msgs.length).length} conversation(s). Les 3 dernières sont sur ton compte, les autres sur cet appareil.`;
+}
+$("#pref-eco").onchange = e => { S.prefs.eco = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
+$("#pref-voice").onchange = e => { S.prefs.voice = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); };
+$("#pref-sync").onchange = e => { S.prefs.sync = e.target.checked; Local.setPrefs(S.user.uid, S.prefs); pushCloud(); toast(S.prefs.sync ? "Tes clés seront retrouvées sur tes autres appareils." : "Clés retirées de ton compte (gardées sur cet appareil)."); };
+$("#btn-clear").onclick = async e => {
+  const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Confirmer ?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Tout effacer"; }, 3000); return; }
+  await Convs.clear(S.user.uid); S.convs = []; pushCloud(); openConv(null); renderPrefs(); toast("Historique effacé");
+};
+$("#btn-logout").onclick = async () => { closeSheets(); stopAll(); await cloud.logout(); location.reload(); };
+
+/* Sélecteur rapide de modèle */
+$("#btn-model").onclick = openPicker;
+$("#picker-manage").onclick = () => { $("#picker").hidden = true; openSettings("keys"); };
+function openPicker() {
+  if (!S.keys.length) { openSettings("guide"); return; }
+  const box = $("#picker-list"); box.innerHTML = "";
+  S.keys.forEach(k => {
+    const p = byId(k.p); if (!p) return;
+    const on = S.active && S.active.key === k.id;
+    box.append(el("button", { type: "button", class: "pk" + (on ? " on" : ""), onclick: () => { setActive(k.id); openPicker(); } },
+      el("span", { class: "logo", style: `--pc:${p.color}`, text: p.short }), el("span", {}, el("b", { text: p.name }), el("small", { text: shortModel(k.model) })),
+      el("span", { class: "tag" + (p.free ? "" : " paid"), text: p.free ? "Gratuit" : "Payant" })));
+    if (on && k.models && k.models.length > 1) box.append(el("div", { class: "pk-models" }, k.models.slice(0, 10).map(m => el("button", { type: "button", class: m.id === k.model ? "on" : "", text: shortModel(m.id), onclick: () => { setActive(k.id, m.id); openPicker(); } }))));
+  });
+  $("#picker").hidden = false;
+}
+
+/* ---------------- Divers ---------------- */
+let toastT = null;
+function toast(t) { const x = $("#toast"); x.textContent = t; x.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => x.classList.remove("on"), 2600); }
+window.addEventListener("online", () => toast("De retour en ligne"));

@@ -1,0 +1,69 @@
+rules_version = '2';
+// =====================================================================
+//  RÈGLES FIRESTORE DU PROJET « admifreeble »
+//  Un seul jeu de règles pour tout le projet : Admifreeble, Scrollib et SAiM.
+//  À coller en entier dans Firebase > Firestore Database > Règles > Publier.
+//  Tout ce qui n'est pas autorisé ci-dessous est refusé.
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    // Compte administrateur : le nom d'utilisateur « mat ».
+    function isAdmin() { return signedIn() && request.auth.token.email == 'mat@fiches-ieseg.example.com'; }
+
+    // ---------------- ADMIFREEBLE ----------------
+    // Progression, statuts et post-its : chaque compte ne voit que les siens.
+    // (Scrollib LIT ce document pour afficher la progression Admifreeble, sans jamais l'écrire.)
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // Tableaux blancs et annotations : un document par fiche, chaque compte ne voit que les siens.
+    match /users/{uid}/boards/{board} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // Annonces et calendrier : lisibles par tous les connectés, modifiables par l'admin seulement.
+    match /announcements/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /events/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Tickets : chacun crée et lit les siens ; l'admin lit tout, répond et supprime.
+    match /tickets/{id} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'ouvert'
+        && request.resource.data.subject is string && request.resource.data.subject.size() <= 120
+        && request.resource.data.body is string && request.resource.data.body.size() <= 4000;
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------------- SCROLLIB ----------------
+    // Progression du scroll (Je sais / Je sais pas, likes, réglages) : un document par compte.
+    match /scrollib/{uid} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // ---------------- SAiM ----------------
+    // Un document par compte : les 3 dernières conversations avec SAM (les autres restent
+    // sur l'appareil), quelques réglages, et les clés d'API seulement si l'élève a activé
+    // « Retrouver mes clés sur mes autres appareils ». Personne d'autre ne peut le lire,
+    // pas même l'administrateur depuis le site.
+    match /saim/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['convs', 'prefs', 'keys', 'updated'])
+        && request.resource.data.convs is list && request.resource.data.convs.size() <= 3
+        && (!('keys' in request.resource.data) || (request.resource.data['keys'] is list && request.resource.data['keys'].size() <= 12))
+        && (!('prefs' in request.resource.data) || request.resource.data['prefs'] is map);
+    }
+  }
+}

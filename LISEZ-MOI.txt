@@ -1,0 +1,97 @@
+SAiM — SAM, L'ASSISTANT IA DE RÉVISION DE L'ÉCOSYSTÈME ADMIFREEBLE
+====================================================================
+
+SAM répond aux questions en s'appuyant sur les cours d'Admifreeble, dit toujours de quelle
+matière et de quel chapitre vient la réponse (avec le lien vers le chapitre), aide sur les
+exercices (cases à cocher : la réponse / le détail / la méthode), retrouve où une notion a
+été vue, propose les QCM existants et en crée de nouveaux, et dessine sans générer d'images :
+cartes du monde, graphiques, frises, schémas, tableaux de variations, formules LaTeX, couleurs.
+Touche la mascotte pour lui parler à voix haute (mode conversation).
+
+Coût : 0 €. Chaque élève utilise SA clé d'API (gratuite chez Google Gemini, Groq, OpenRouter,
+Mistral, Cerebras, Cohere, Hugging Face ; payante chez OpenAI, Anthropic, xAI, DeepSeek, Together).
+
+Contenu du dossier
+  index.html, app.css            l'application (une seule page)
+  js/                            le code : main.js (interface), providers.js (fournisseurs d'IA),
+                                 prompt.js (consignes de SAM), render.js (boîte à outils d'affichage),
+                                 kb.js (recherche dans les cours), cloud.js (compte + sauvegarde),
+                                 store.js (stockage sur l'appareil), voice.js (voix), sam.js (mascotte)
+  config.js                      configuration Firebase (le même projet qu'Admifreeble) + adresses de l'écosystème
+  data/                          les cours, extraits d'Admifreeble (ne pas modifier à la main)
+  tools/build-kb.cjs             le script qui extrait les cours d'Admifreeble
+  tools/build-world.mjs          le script qui fabrique vendor/world.json (à ne relancer que si besoin)
+  .github/workflows/maj-cours.yml la mise à jour automatique des cours (toutes les 6 h)
+  vendor/                        KaTeX (formules), marked + DOMPurify (texte), Mermaid (schémas), carte du monde
+  regles-firestore.txt           les règles Firestore COMPLÈTES (Admifreeble + Scrollib + SAiM)
+  manifest.webmanifest, sw.js, icons/   installation sur l'écran d'accueil + hors ligne
+
+Admifreeble n'est JAMAIS modifié : SAiM lit ses fichiers pour construire data/.
+
+---------------------------------------------------------------
+1. METTRE EN LIGNE (GitHub Pages)
+   - Crée un dépôt « SAiM » (Public), envoie TOUT le contenu de ce dossier (y compris .github).
+   - Settings > Pages > Source : « Deploy from a branch » > Branch : main, / (root) > Save.
+   - Après 1 à 2 minutes : https://mart123z.github.io/SAiM/
+   - Settings > Actions > General > Workflow permissions : « Read and write permissions » > Save
+     (pour que la mise à jour automatique des cours puisse enregistrer data/).
+
+2. RÈGLES FIRESTORE
+   - Console Firebase > projet « admifreeble » > Firestore Database > onglet « Règles ».
+   - Remplace TOUT par le contenu de regles-firestore.txt > Publier.
+   - Il n'y a qu'UN jeu de règles pour tout le projet : ce texte sert aux trois sites. C'est
+     exactement les règles actuelles (Admifreeble + Scrollib), réécrites, plus le bloc « saim ».
+   - Pour que tout reste identique partout : remplace aussi regles-firestore.txt dans le dépôt
+     Admifreeble par celui-ci. Scrollib et SAiM le recopient ensuite tout seuls.
+
+3. CONNEXION
+   - Mêmes comptes qu'Admifreeble et Scrollib (même nom d'utilisateur, même mot de passe).
+   - Sur mart123z.github.io, le domaine est déjà autorisé dans Firebase : rien à faire.
+     Bonus : si l'élève est déjà connecté à Admifreeble ou Scrollib sur le même navigateur,
+     SAiM le reconnaît directement (même adresse, même projet Firebase).
+   - Les comptes se créent sur Admifreeble (SAiM propose seulement « Se connecter »).
+
+4. INSTALLER SUR L'IPHONE
+   - Safari > bouton Partager > « Sur l'écran d'accueil ». SAiM s'ouvre en plein écran.
+
+---------------------------------------------------------------
+LES CLÉS D'API
+  - Une seule case : on colle la clé, SAiM reconnaît le fournisseur (par la forme de la clé,
+    puis en la vérifiant chez le fournisseur) et récupère la liste de ses modèles.
+  - On peut ajouter plusieurs clés de plusieurs fournisseurs, choisir le modèle de chacune et
+    passer de l'une à l'autre en un geste (bouton du modèle en haut à droite). Si une limite
+    gratuite est atteinte, SAM propose de réessayer avec une autre clé.
+  - Les clés restent sur l'appareil et ne partent que chez le fournisseur. Option (désactivée
+    par défaut) : « Retrouver mes clés sur mes autres appareils » les garde sur le compte,
+    lisibles par l'élève seul.
+  - Onglet « Où trouver une clé ? » : les fournisseurs gratuits d'abord, avec les étapes.
+  - Fournisseurs retenus car ils acceptent les appels directs depuis un site web (testé
+    depuis mart123z.github.io le 9/12/2026). Refusés et donc absents : GitHub Models, NVIDIA,
+    SambaNova, Z.ai.
+
+CONSOMMATION FIREBASE (offre gratuite Spark : 50 000 lectures et 20 000 écritures par jour)
+  - Contenu des cours : 0 lecture (fichiers sur GitHub Pages).
+  - Ouverture de SAiM : 1 lecture (document saim/{uid}).
+  - Après chaque réponse de SAM : au plus 1 écriture, regroupée (une toutes les 5 s au maximum).
+  - Le document ne contient que les 3 conversations les plus récentes (taille limitée à ~850 Ko) :
+    toutes les autres restent sur l'appareil (IndexedDB). 100 élèves × 30 questions par jour
+    ≈ 3 000 écritures : très loin de la limite.
+
+CONFIDENTIALITÉ
+  - SAM a pour consigne de ne jamais donner l'identité ou les coordonnées du créateur, ni rien sur
+    le dépôt, Firebase, la configuration ou les autres utilisateurs.
+  - En plus, l'affichage retire tout lien vers github.com, les adresses du domaine des comptes et
+    tout ce qui ressemble à une clé d'API, même si le modèle se trompe.
+  - La base de connaissances (data/) est nettoyée à l'extraction (adresses e-mail, liens GitHub).
+
+NOUVEAUX COURS DANS ADMIFREEBLE → SAiM
+  - Automatique : toutes les 6 heures (onglet Actions du dépôt SAiM, « Mettre à jour les cours »).
+  - Tout de suite : onglet Actions > « Mettre à jour les cours » > Run workflow.
+  - À la main (Node.js installé, les deux dépôts côte à côte) :
+      npm install && npx playwright install chromium && npm run cours
+  - GitHub met en pause les tâches automatiques d'un dépôt resté 60 jours sans commit :
+    dans ce cas, onglet Actions > « Mettre à jour les cours » > Enable workflow.
+
+MIESEG
+  - SAM connaît Mieseg (calcul des moyennes) et sait l'expliquer ; son adresse est dans config.js
+    (ECOSYSTEM.mieseg). Le compte commun viendra plus tard.
