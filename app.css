@@ -437,3 +437,6 @@ kbd{font:600 11px var(--mono);background:var(--soft);border-radius:5px;padding:1
   #gate input{background:var(--bg)}
 }
 @media (min-width:1440px){:root{--side:330px} #msgs{max-width:920px} #composer{max-width:960px} .top{max-width:1040px}}
+
+/* Badge du compte administrateur (comme sur Admifreeble) */
+.adm-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#A3172C;color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px;line-height:1.5}
