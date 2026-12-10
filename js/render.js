@@ -162,11 +162,12 @@ function widget(b, ctx) {
 /* ---------------- Sources ---------------- */
 function sources(data) {
   let list = Array.isArray(data) ? data : data && typeof data === "object" ? [data] : [];
-  if (typeof data === "string") list = (data.match(/[a-z]+-[\w-]+/g) || []).map(ch => ({ ch }));
+  if (typeof data === "string") list = (data.match(/[a-z]+-[\w-]+/g) || []).map(ch => ({ ch })).concat(/mieseg/i.test(data) ? [{ mieseg: true }] : []);
   const wrap = h("div", { class: "srcs" });
   const seen = new Set();
   list.forEach(o => {
-    if (typeof o === "string") o = { ch: o };
+    if (typeof o === "string") o = /^mieseg$/i.test(o.trim()) ? { mieseg: true } : { ch: o };
+    if (o && (o.mieseg || /^mieseg$/i.test(String(o.ch || o.id || "")))) { if (!seen.has("mieseg")) { seen.add("mieseg"); wrap.append(miesegSrc(o)); } return; }
     const id = String(o.ch || o.chapitre || o.id || "").trim();
     const info = KB.chapter(id); if (!info) return;
     const key = id + (o.qcm ? "q" : ""); if (seen.has(key)) return; seen.add(key);
@@ -184,6 +185,20 @@ function sources(data) {
     wrap.append(a);
   });
   return wrap.children.length ? wrap : document.createComment("source inconnue");
+}
+
+/* Carte vers Mieseg : quand SAM s'est servi des notes de l'élève (moyennes, note nécessaire…). */
+function miesegSrc(o) {
+  const mat = String(o.matiere || o.matière || o.subject || (typeof o.mieseg === "string" ? o.mieseg : "") || "").trim();
+  const a = h("a", { class: "src mieseg", href: (window.ECOSYSTEM || {}).mieseg || "#", target: "_blank", rel: "noopener", title: "Ouvrir dans Mieseg" },
+    h("span", { class: "bar" }),
+    h("span", { class: "t" },
+      h("small", { text: "Mieseg · Tes notes" }),
+      h("b", { text: mat || "Voir mes moyennes" }),
+      h("em", { text: mat ? "Notes, moyenne et objectif dans Mieseg" : "Notes, moyennes et objectif" })),
+    h("span", { class: "go" }));
+  a.querySelector(".go").innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg>';
+  return a;
 }
 
 /* ---------------- Choix pour un exercice ---------------- */

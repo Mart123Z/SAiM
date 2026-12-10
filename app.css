@@ -158,6 +158,7 @@ html.locked #app{visibility:hidden}
 .src .go{margin-left:4px;color:var(--muted);flex:none}
 .src .go svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2}
 .src.qcm{background:var(--green-s);border-color:transparent}
+.src.mieseg{--cc:var(--g3);background:var(--blue-s);border-color:transparent}
 
 /* Choix pour un exercice */
 .choice{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:14px;margin:0 0 10px}

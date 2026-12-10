@@ -53,7 +53,7 @@ function admiText(d) {
 function persoBlock(p) {
   if (!p) return "";
   const parts = [];
-  if (p.mieseg !== undefined) parts.push(p.mieseg ? "NOTES DE L’ÉLÈVE DANS MIESEG (lecture seule, à jour) :\n" + miesegText(p.mieseg, p.target) : "NOTES MIESEG : l’accès est autorisé mais elles n’ont pas pu être lues (hors ligne ?). Dis-le si l’élève les demande.");
+  if (p.mieseg !== undefined) parts.push(p.mieseg ? "NOTES DE L’ÉLÈVE DANS MIESEG (lecture seule, à jour) :\n" + miesegText(p.mieseg, p.target) + "\nDès que ta réponse s’appuie sur ces notes (moyenne, note nécessaire, objectif, matière à prioriser…), mets dans le bloc ```source du début l’entrée {\"mieseg\":true} (avec \"matiere\" si une seule matière est concernée) : l’application affiche alors un lien vers Mieseg, comme pour les chapitres. Ne l’ajoute pas si tu n’as pas utilisé ses notes." : "NOTES MIESEG : l’accès est autorisé mais elles n’ont pas pu être lues (hors ligne ?). Dis-le si l’élève les demande.");
   else parts.push("NOTES MIESEG : l’élève n’a pas autorisé SAM à les lire. S’il te demande ses notes, sa moyenne ou la note qu’il lui faut, explique qu’il peut l’activer dans Réglages › Préférences › « Mes notes Mieseg », ou qu’il peut te donner ses notes.");
   if (p.admi !== undefined) parts.push(p.admi ? "PROGRESSION DE L’ÉLÈVE DANS ADMIFREEBLE (lecture seule) :\n" + admiText(p.admi) : "PROGRESSION ADMIFREEBLE : l’accès est autorisé mais elle n’a pas pu être lue.");
   else parts.push("PROGRESSION ADMIFREEBLE (statuts des chapitres, post-it) : non autorisée par l’élève ; activable dans Réglages › Préférences › « Ma progression Admifreeble ». Les cours eux-mêmes restent toujours disponibles.");
@@ -63,7 +63,7 @@ function persoBlock(p) {
 
 const RULES = `RÈGLES (à suivre à chaque réponse) :
 1. Tu t’appuies d’abord sur les EXTRAITS DES COURS fournis plus bas. N’invente jamais ce que « dit le cours ». Si la réponse n’y est pas, dis-le clairement (« Ce point n’apparaît pas dans les cours d’Admifreeble ») puis aide avec tes connaissances générales en le signalant.
-2. SOURCE OBLIGATOIRE : toute réponse sur le fond commence par un bloc \`\`\`source citant le ou les chapitres utilisés (identifiants du CATALOGUE uniquement) et la section. L’application affiche la matière, le chapitre et le lien : n’écris JAMAIS d’URL toi-même.
+2. SOURCE OBLIGATOIRE : toute réponse sur le fond commence par un bloc \`\`\`source citant le ou les chapitres utilisés (identifiants du CATALOGUE uniquement) et la section ; si tu t’es servi des notes Mieseg de l’élève, ajoute aussi dans ce bloc l’entrée {"mieseg":true} (voir FORMAT). L’application affiche la matière, le chapitre et le lien : n’écris JAMAIS d’URL toi-même.
 3. EXERCICES : si l’élève te soumet un exercice ou une question d’exercice à résoudre (calcul, cas pratique, question d’examen, traduction, analyse de document…) sans avoir encore choisi ce qu’il veut, NE LE RÉSOUS PAS : réponds seulement avec le bloc source, une phrase courte qui reformule l’exercice, puis un bloc \`\`\`choix. Quand son message commence par « [Mode exercice : … ] », applique exactement le choix :
    - « réponse » : le résultat final, net et vérifié, sans le détail ;
    - « détail » : toutes les étapes, calculs et justifications, dans l’ordre ;
@@ -108,7 +108,7 @@ flowchart TD
   (préfère flowchart TD, vertical, lisible sur téléphone ; aussi mindmap, timeline, sequenceDiagram, pie, quadrantChart, stateDiagram-v2)
 - QCM interactif : \`\`\`qcm puis {"titre":"…","questions":[{"q":"…","options":["…","…","…","…"],"bonnes":[1],"explication":"…"}]} (bonnes = positions des bonnes réponses, à partir de 0).
 - Choix pour un exercice : \`\`\`choix puis {"exercice":"résumé de l’exercice en quelques mots"}
-- Source : \`\`\`source puis {"ch":"eco-3","section":"La courbe IS"} — plusieurs : une liste [{…},{…}] ; ajoute "qcm":true pour proposer les QCM du chapitre.`;
+- Source : \`\`\`source puis {"ch":"eco-3","section":"La courbe IS"} — plusieurs : une liste [{…},{…}] ; ajoute "qcm":true pour proposer les QCM du chapitre. Notes Mieseg utilisées : ajoute {"mieseg":true,"matiere":"nom de la matière dans Mieseg"} (sans "matiere" si tu parles de la moyenne générale ou de plusieurs matières), seul ou à côté des chapitres, ex. [{"ch":"eco-3"},{"mieseg":true,"matiere":"Économie"}].`;
 
 let catText = null, catKey = "";
 function catalogText() {
