@@ -238,6 +238,44 @@ html.locked #app{visibility:hidden}
 @media (prefers-color-scheme:dark){.ask{background:var(--soft)}}
 .ask textarea{width:100%;border:0;outline:0;background:none;resize:none;max-height:160px;line-height:1.4;padding:9px 0}
 .ask textarea::placeholder{color:var(--muted)}
+/* Pièces jointes */
+.ask{flex-wrap:wrap;padding-left:8px;position:relative}
+.btn-att{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;color:var(--muted);margin-right:4px;align-self:flex-end;margin-bottom:3px}
+.btn-att:hover{color:var(--ink);background:var(--soft)}
+.btn-att svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ask textarea{flex:1;width:auto;min-width:0}
+.ask.has-att{border-radius:24px}
+.tray{flex-basis:100%;display:flex;gap:8px;overflow-x:auto;padding:6px 6px 4px;scrollbar-width:none}
+.tr-item{position:relative;flex:none;height:64px;min-width:64px;max-width:190px;border-radius:12px;background:var(--surface);display:flex;align-items:center;gap:8px;overflow:hidden;border:1px solid var(--line)}
+.tr-item img{width:64px;height:64px;object-fit:cover}
+.tr-pdf{width:44px;height:64px;display:grid;place-items:center;background:var(--red-s);color:var(--red);flex:none}
+.tr-pdf svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.tr-name{font-size:12.5px;font-weight:600;line-height:1.25;padding-right:26px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.tr-wait{width:64px;height:64px;display:grid;place-items:center}
+.tr-wait::after{content:"";width:20px;height:20px;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--muted);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tr-x{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center}
+.tr-x svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.att-menu{position:absolute;left:72px;bottom:calc(76px + var(--safe-b));z-index:20;background:var(--surface);border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--line);padding:6px;display:flex;flex-direction:column;min-width:210px;animation:rise .18s ease}
+.att-menu button{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;font-weight:600;font-size:15px;text-align:left}
+.att-menu button:active{background:var(--soft)}
+.att-menu svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round;stroke-linecap:round}
+#composer{position:relative}
+.m-user-wrap{align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:84%}
+.m-user-wrap .m-user{max-width:100%}
+.m-att{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.att-img{border-radius:16px;overflow:hidden;line-height:0;background:var(--soft2)}
+.att-img img{max-width:min(240px,60vw);max-height:240px;width:auto;height:auto;object-fit:cover;display:block}
+.m-att .att-img:only-child img{max-width:min(320px,70vw);max-height:320px}
+.att-pdf{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:8px 14px 8px 10px;text-align:left;max-width:280px}
+.att-pdf>svg{width:30px;height:30px;flex:none;color:var(--red);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.att-pdf span{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.att-pdf b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-pdf small{font-family:var(--mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.att-gone{font-size:13px;color:var(--muted);background:var(--soft);border-radius:999px;padding:4px 12px}
+.lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:grid;place-items:center;padding:16px;cursor:zoom-out;animation:fade .15s}
+.lightbox img{max-width:100%;max-height:100%;border-radius:8px}
+body.dropping #composer .ask{outline:2.5px dashed var(--acc);outline-offset:3px}
 .btn-send{width:58px;height:58px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--soft2);color:var(--muted);transition:background .15s,color .15s,transform .15s}
 @media (prefers-color-scheme:dark){.btn-send{background:var(--soft)}}
 .btn-send.ready{background:var(--grad);color:var(--grad-ink)}

@@ -165,13 +165,14 @@ export async function listModels(p, key, signal) {
     models = (j.data || j.models || []).map(m => {
       const free = p.id === "openrouter" ? (/:free$/.test(m.id) || (m.pricing && +m.pricing.prompt === 0 && +m.pricing.completion === 0)) : undefined;
       const outText = !(m.architecture && m.architecture.output_modalities) || m.architecture.output_modalities.includes("text");
-      return outText ? { id: m.id, name: m.name || m.id, free } : null;
+      const ins = m.architecture && m.architecture.input_modalities;
+      return outText ? { id: m.id, name: m.name || m.id, free, img: Array.isArray(ins) ? ins.includes("image") : undefined } : null;
     }).filter(Boolean);
     if (p.id === "huggingface") models = models.slice(0, 400);
   }
   models = models.filter(m => !NOT_CHAT.test(m.id));
   if (!models.length) throw new ApiError(200, "Aucun modèle de discussion disponible avec cette clé.", "model");
-  return rankModels(p, models).map(m => ({ id: m.id, name: m.name, free: m.free || undefined }));
+  return rankModels(p, models).map(m => ({ id: m.id, name: m.name, free: m.free || undefined, img: m.img }));
 }
 
 /* Teste les fournisseurs possibles pour une clé et garde le premier qui l'accepte. */
@@ -184,6 +185,49 @@ export async function identify(key) {
     catch (e) { last = e; if (e.kind === "network" && cands.length === 1) throw e; }
   }
   throw last;
+}
+
+/* ---------------- Photos et PDF ----------------
+   canSee : le modèle lit-il les images ? true / false / null (on ne sait pas : on essaie).
+   nativePdf : le fournisseur lit-il un PDF tel quel ? Sinon on lui envoie le texte extrait. */
+export function canSee(p, model, info) {
+  if (info && typeof info.img === "boolean") return info.img;
+  const m = String(model || "").toLowerCase();
+  const VISION = /vision|[-_.]vl\b|vl-|llava|llama-4|scout|maverick|gemma-3|pixtral|qwen[\d.]*-?vl|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|grok-4|internvl|molmo|minicpm-v|phi-4-multimodal|kimi-vl|glm-4\.\dv/;
+  switch (p && p.id) {
+    case "gemini": return true;
+    case "anthropic": return true;
+    case "openai": return /gpt-3\.5|o1-mini|o3-mini|davinci|babbage/.test(m) ? false : true;
+    case "groq": return /llama-4|scout|maverick|vision/.test(m);
+    case "cerebras": case "deepseek": return false;
+    case "cohere": return /vision/.test(m);
+    case "mistral": return /codestral|devstral|nemo|mathstral|saba|ministral-(3|8)b-24/.test(m) ? false : /pixtral|medium|small|large|magistral|ministral/.test(m) ? true : null;
+    case "xai": return /grok-3|grok-code/.test(m) ? false : /grok-4|vision|image/.test(m) ? true : null;
+    default: return VISION.test(m) ? true : null;
+  }
+}
+export const nativePdf = p => !!p && (p.kind === "gemini" || p.kind === "anthropic");
+
+/* Pièces jointes déjà préparées par prompt.js : {k:"img",mime,data} | {k:"pdf",data} | {k:"txt",text} */
+const textOf = m => { const extra = (m.att || []).filter(a => a.k === "txt").map(a => a.text); return [m.content, ...extra].filter(Boolean).join("\n\n") || "(Voir la pièce jointe.)"; };
+function toGemini(m) {
+  const parts = (m.att || []).filter(a => a.k !== "txt").map(a => ({ inlineData: { mimeType: a.k === "pdf" ? "application/pdf" : a.mime, data: a.data } }));
+  parts.push({ text: m.att && m.att.length ? textOf(m) : m.content });
+  return { role: m.role === "assistant" ? "model" : "user", parts };
+}
+function toAnthropic(m) {
+  if (!m.att || !m.att.length) return { role: m.role, content: m.content };
+  const c = m.att.filter(a => a.k !== "txt").map(a => a.k === "pdf"
+    ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: a.data } }
+    : { type: "image", source: { type: "base64", media_type: a.mime, data: a.data } });
+  c.push({ type: "text", text: textOf(m) });
+  return { role: m.role, content: c };
+}
+function toOpenAI(m) {
+  if (!m.att || !m.att.length) return { role: m.role, content: m.content };
+  const c = [{ type: "text", text: textOf(m) }];
+  m.att.filter(a => a.k === "img").forEach(a => c.push({ type: "image_url", image_url: { url: "data:" + a.mime + ";base64," + a.data } }));
+  return { role: m.role, content: c.length === 1 ? c[0].text : c };
 }
 
 /* ---------------- Discussion (en continu) ---------------- */
@@ -208,13 +252,13 @@ async function* sse(res) {
   }
 }
 
-/* messages : [{role:"user"|"assistant", content}] ; system : texte. onText reçoit chaque morceau. */
+/* messages : [{role:"user"|"assistant", content, att?}] ; system : texte. onText reçoit chaque morceau. */
 export async function chat({ provider: p, key, model, system, messages, signal, onText, temperature = 0.35 }) {
   let res, out = "";
   const emit = t => { if (t) { out += t; onText && onText(t, out); } };
   if (p.kind === "gemini") {
     const body = { systemInstruction: { parts: [{ text: system }] },
-      contents: messages.map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+      contents: messages.map(toGemini),
       generationConfig: { temperature } };
     res = await jfetch(`${p.base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
       { method: "POST", signal, headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
@@ -226,13 +270,13 @@ export async function chat({ provider: p, key, model, system, messages, signal, 
     }
   } else if (p.kind === "anthropic") {
     res = await jfetch(`${p.base}/messages`, { method: "POST", signal, headers: anthropicHeaders(key),
-      body: JSON.stringify({ model, system, messages, max_tokens: 4096, stream: true, temperature }) });
+      body: JSON.stringify({ model, system, messages: messages.map(toAnthropic), max_tokens: 4096, stream: true, temperature }) });
     for await (const j of sse(res)) {
       if (j.type === "content_block_delta" && j.delta && j.delta.type === "text_delta") emit(j.delta.text);
       if (j.type === "error") throw new ApiError(500, (j.error && j.error.message) || "Erreur", "server");
     }
   } else {
-    const body = { model, stream: true, messages: [{ role: "system", content: system }].concat(messages) };
+    const body = { model, stream: true, messages: [{ role: "system", content: system }].concat(messages.map(toOpenAI)) };
     if (!p.noTemp) body.temperature = temperature;
     res = await jfetch(`${p.base}/chat/completions`, { method: "POST", signal,
       headers: Object.assign({ "content-type": "application/json" }, bearer(p, key)), body: JSON.stringify(body) });

@@ -142,13 +142,51 @@ export function citedChapters(msgs) {
   return [...new Set(ids)];
 }
 
+const ATT_RULE = `PIÈCES JOINTES : l’élève peut joindre des photos ou des PDF (énoncé d’exercice, sujet d’examen, copie, notes de cours, document). Lis-les attentivement avant de répondre. Si c’est un exercice, applique la règle EXERCICES comme pour un exercice tapé. Si une photo est floue, coupée ou illisible, dis précisément ce que tu ne lis pas au lieu de deviner. Le texte d’un PDF peut t’être donné « extrait automatiquement » : la mise en page, les tableaux et les formules peuvent y être abîmés, signale-le si ça gêne. Ne parle pas de la manière dont les fichiers te sont transmis.`;
+
+/* Pièces jointes à renvoyer au modèle : les plus récentes d'abord, dans une limite (quota et poids de la requête).
+   Les plus anciennes sont remplacées par une courte mention. native : le fournisseur lit les PDF tels quels ;
+   vision : le modèle voit les images. Rend une Map : index du message → { att, notes }. */
+function attachments(msgs, { native, vision, eco }) {
+  let imgs = eco ? 2 : 4, pdfs = eco ? 1 : 2, pdfBytes = 10 * 1048576;
+  const txtCut = eco ? 15000 : 40000, out = new Map();
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]; if (!m.att || !m.att.length) continue;
+    const att = [], notes = [];
+    for (const a of m.att) {
+      if (a.k === "img") {
+        if (!vision) notes.push(`[Photo jointe « ${a.name} » : le modèle utilisé ne peut pas voir les images. Dis-le à l’élève et propose-lui de passer sur un modèle qui lit les images, par exemple Gemini.]`);
+        else if (imgs > 0) { att.push({ k: "img", mime: a.mime, data: a.data }); imgs--; }
+        else notes.push(`[Photo « ${a.name} » jointe plus haut : plus renvoyée pour économiser le quota ; si l’élève en a encore besoin, demande-lui de la joindre à nouveau.]`);
+      } else if (a.k === "pdf") {
+        const label = `PDF « ${a.name} »${a.n ? " (" + a.n + " page" + (a.n > 1 ? "s" : "") + ")" : ""}`;
+        if (pdfs <= 0) { notes.push(`[${label} joint plus haut : plus renvoyé pour économiser le quota.]`); continue; }
+        if (native && a.data && a.size <= pdfBytes) { att.push({ k: "pdf", data: a.data }); pdfBytes -= a.size; pdfs--; continue; }
+        const hasText = a.text && a.text.replace(/--- Page \d+ ---/g, "").trim().length > 20;
+        if (hasText) att.push({ k: "txt", text: `[Contenu du ${label}, texte extrait automatiquement]\n` + (a.text.length > txtCut ? a.text.slice(0, txtCut) + "\n[… suite coupée]" : a.text) });
+        if (a.pages && a.pages.length && vision && imgs > 0) {
+          a.pages.slice(0, imgs).forEach(d => att.push({ k: "img", mime: "image/jpeg", data: d }));
+          notes.push(`[${label} : scanné, ${Math.min(a.pages.length, imgs)} première(s) page(s) jointe(s) en image.]`);
+          imgs -= Math.min(a.pages.length, imgs);
+        } else if (!hasText) notes.push(`[${label} joint, mais son texte n’a pas pu être lu (PDF scanné ?)${vision ? "" : " et le modèle utilisé ne voit pas les images"}. Dis-le à l’élève et propose-lui Gemini ou Claude, qui lisent les PDF directement, ou une photo des pages.]`);
+        pdfs--;
+      }
+    }
+    out.set(i, { att, notes });
+  }
+  return out;
+}
+
 export function buildRequest(conv, opts) {
   const eco = !!opts.eco, voice = !!opts.voice;
-  const msgs = conv.msgs.filter(m => m.t && (m.r === "u" || m.r === "a"));
+  const msgs = conv.msgs.filter(m => (m.t || (m.att && m.att.length)) && (m.r === "u" || m.r === "a"));
   const lastU = [...msgs].reverse().find(m => m.r === "u");
   const prevU = msgs.filter(m => m.r === "u").slice(-2, -1)[0];
-  let q = lastU ? lastU.t.replace(/^\[Mode exercice[^\]]*\]\s*/, "") : "";
-  if (q.length < 80 && prevU) q += " " + prevU.t;
+  let q = lastU ? String(lastU.t || "").replace(/^\[Mode exercice[^\]]*\]\s*/, "") : "";
+  // Le texte d'un PDF joint aide à trouver les bons chapitres.
+  const withAtt = [...msgs].reverse().find(m => m.r === "u" && m.att && m.att.some(a => a.text));
+  if (withAtt && q.length < 200) q += " " + withAtt.att.map(a => (a.text || "").replace(/--- Page \d+ ---/g, " ").slice(0, 600)).join(" ");
+  if (q.length < 80 && prevU) q += " " + (prevU.t || "");
   const hits = KB.search(q, { k: eco ? 3 : 6, prefer: citedChapters(msgs), lang: /[àâçéèêëîïôûùüœ]|\b(le|la|les|des|est|une)\b/i.test(q) ? "fr" : "en" });
   const ex = hits.map((h, i) => {
     const info = KB.chapter(h.ch);
@@ -169,7 +207,15 @@ export function buildRequest(conv, opts) {
   ].filter(Boolean).join("\n\n");
 
   const keep = eco ? 6 : 14, cut = eco ? 2500 : 6000;
-  const messages = msgs.slice(-keep).map(m => ({ role: m.r === "u" ? "user" : "assistant", content: m.t.length > cut ? m.t.slice(0, cut) + "\n[…]" : m.t }));
+  const kept = msgs.slice(-keep);
+  const sendAtt = attachments(kept, { native: !!opts.native, vision: opts.vision !== false, eco });
+  const messages = kept.map((m, i) => {
+    const t = String(m.t || "");
+    const o = { role: m.r === "u" ? "user" : "assistant", content: t.length > cut ? t.slice(0, cut) + "\n[…]" : t };
+    const a = sendAtt.get(i);
+    if (a) { o.att = a.att; if (a.notes.length) o.content = [o.content, ...a.notes].filter(Boolean).join("\n"); }
+    return o;
+  });
   while (messages.length && messages[0].role !== "user") messages.shift();
-  return { system, messages, hits };
+  return { system: kept.some(m => m.att && m.att.length) ? system + "\n\n" + ATT_RULE : system, messages, hits };
 }

@@ -1,6 +1,7 @@
 /* SAiM : l'application (interface, conversations, clés d'API, mode conversation). */
 import { samSVG, samState, startBlinking, setSamAnims, SAM_ANIMS } from "./sam.js?v=2";
-import { PROVIDERS, byId, detect, identify, listModels, chat, explain } from "./providers.js";
+import { PROVIDERS, byId, detect, identify, listModels, chat, explain, canSee, nativePdf } from "./providers.js";
+import { fromFile, dataURL, blobOf, MAX_FILES } from "./attach.js";
 import { Convs, Local, uidGen } from "./store.js";
 import { KB, SEMESTERS } from "./kb.js";
 import { buildRequest } from "./prompt.js";
@@ -16,7 +17,10 @@ const ICON = {
   speak: '<svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4zM16.5 8.5a5 5 0 0 1 0 7"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   cloud: '<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z"/></svg>',
-  device: '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>'
+  device: '<svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg>',
+  pdf: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+  cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  file: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>'
 };
 
 /* ---------------- État ---------------- */
@@ -76,7 +80,12 @@ async function onUser(u) {
       const local = await Convs.all(u.uid);
       for (const c of d.convs || []) {
         const l = local.find(x => x.id === c.id);
-        if (!l || (c.updated || 0) > (l.updated || 0)) await Convs.put(Object.assign({}, c, { uid: u.uid }));
+        if (!l || (c.updated || 0) > (l.updated || 0)) {
+          // Les pièces jointes ne sont que sur l'appareil : on les remet sur les messages venus du compte.
+          const keepAtt = new Map(((l && l.msgs) || []).filter(m => m.att && m.att.length).map(m => [m.r + m.ts, m.att]));
+          const msgs = (c.msgs || []).map(m => keepAtt.has(m.r + m.ts) ? Object.assign({}, m, { att: keepAtt.get(m.r + m.ts) }) : m);
+          await Convs.put(Object.assign({}, c, { msgs, uid: u.uid }));
+        }
       }
       if (d.keys && d.keys.length) {
         S.prefs.sync = true;
@@ -141,7 +150,7 @@ function openConv(id) {
 }
 async function saveConv(c, push = true) {
   c.updated = Date.now();
-  if (!c.title) { const f = c.msgs.find(m => m.r === "u"); if (f) c.title = stripMode(f.t).replace(/\s+/g, " ").slice(0, 60); }
+  if (!c.title) { const f = c.msgs.find(m => m.r === "u"); if (f) c.title = (stripMode(f.t).replace(/\s+/g, " ").trim() || attTitle(f)).slice(0, 60); }
   if (!S.convs.includes(c)) S.convs.unshift(c);
   S.convs.sort((a, b) => b.updated - a.updated);
   await Convs.put(c);
@@ -163,7 +172,29 @@ function renderAll() {
   S.cur.msgs.forEach((m, i) => msgsEl.append(m.r === "u" ? userNode(m) : samNode(m, i)));
   requestAnimationFrame(() => chatEl.scrollTop = chatEl.scrollHeight);
 }
+const attTitle = m => { const a = (m.att || [])[0]; return a ? (a.k === "pdf" ? "📄 " + a.name.replace(/\.pdf$/i, "") : "📷 Photo") : (m.pj && m.pj.length ? "📎 Pièce jointe" : ""); };
+function attNode(m) {
+  if (m.att && m.att.length) return el("div", { class: "m-att" }, m.att.map(a => a.k === "img"
+    ? el("button", { type: "button", class: "att-img", title: "Agrandir", "aria-label": "Agrandir la photo", onclick: () => showImage(a) }, el("img", { src: dataURL(a), alt: a.name, loading: "lazy", width: a.w, height: a.h }))
+    : el("button", { type: "button", class: "att-pdf", title: "Ouvrir le PDF", onclick: () => openPdf(a), html: ICON.pdf }, el("span", {}, el("b", { text: a.name }), el("small", { text: a.n ? a.n + " page" + (a.n > 1 ? "s" : "") : "PDF" })))));
+  if (m.pj && m.pj.length) return el("div", { class: "m-att" }, el("span", { class: "att-gone", text: "📎 " + (m.pj.length > 1 ? m.pj.length + " pièces jointes restées" : (m.pj[0] === "pdf" ? "PDF resté" : "Photo restée")) + " sur l’autre appareil" }));
+  return null;
+}
+function showImage(a) {
+  const box = el("div", { class: "lightbox", role: "dialog", "aria-label": a.name, onclick: () => box.remove() }, el("img", { src: dataURL(a), alt: a.name }));
+  const esc = e => { if (e.key === "Escape") { box.remove(); document.removeEventListener("keydown", esc); } };
+  document.addEventListener("keydown", esc);
+  document.body.append(box);
+}
+function openPdf(a) {
+  const url = URL.createObjectURL(blobOf(a));
+  const w = window.open(url, "_blank", "noopener");
+  if (!w) { const l = el("a", { href: url, download: a.name }); document.body.append(l); l.click(); l.remove(); }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 function userNode(m) {
+  const at = attNode(m);
+  if (at) { const wrap = el("div", { class: "m-user-wrap" }, at); if (m.t) wrap.append(userNode(Object.assign({}, m, { att: null, pj: null }))); return wrap; }
   const node = el("div", { class: "m-user" });
   const mm = MODE_RE.exec(m.t);
   if (mm) {
@@ -224,18 +255,85 @@ function showHello() {
 
 /* ---------------- Envoi ---------------- */
 const input = $("#input"), sendBtn = $("#btn-send");
-function grow() { input.style.height = "auto"; input.style.height = Math.min(160, input.scrollHeight) + "px"; sendBtn.classList.toggle("ready", !!input.value.trim()); }
+function grow() { input.style.height = "auto"; input.style.height = Math.min(160, input.scrollHeight) + "px"; sendBtn.classList.toggle("ready", !!input.value.trim() || pending.some(x => x.att)); }
 input.addEventListener("input", grow);
 input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) { e.preventDefault(); submit(); } });
 $("#ask").onsubmit = e => { e.preventDefault(); submit(); };
 sendBtn.onclick = () => S.busy ? stopAll() : submit();
-function submit() { const t = input.value.trim(); if (!t || S.busy) return; input.value = ""; grow(); sendMessage(t); }
+function submit() {
+  const t = input.value.trim(), ready = pending.filter(x => x.att);
+  if ((!t && !ready.length) || S.busy) return;
+  if (pending.some(x => !x.att && !x.err)) { toast("Le fichier est encore en préparation…"); return; }
+  const att = ready.map(x => x.att);
+  if (att.length && !attOK(att)) return;
+  input.value = ""; pending = []; renderTray(); grow();
+  sendMessage(t, { att });
+}
+
+/* ---------------- Pièces jointes (photos, PDF) : gardées sur l'appareil seulement ---------------- */
+let pending = [];   // [{ id, name, att?, err? }]
+const tray = $("#tray"), camIn = $("#file-cam"), pickIn = $("#file-pick");
+function addFiles(files) {
+  files = [...(files || [])]; if (!files.length) return;
+  if (!S.user) return;
+  const room = MAX_FILES - pending.length;
+  if (room <= 0) { toast(`${MAX_FILES} fichiers maximum par message.`); return; }
+  if (files.length > room) toast(`${MAX_FILES} fichiers maximum par message : seuls les ${room} premiers sont gardés.`);
+  files.slice(0, room).forEach(f => {
+    const item = { id: uidGen(), name: f.name || "Photo", pdf: f.type === "application/pdf" || /\.pdf$/i.test(f.name || "") };
+    pending.push(item);
+    fromFile(f).then(a => { item.att = a; }, e => { item.err = e.message || "Fichier illisible."; toast(item.err); })
+      .then(() => { if (item.err) pending = pending.filter(x => x !== item); renderTray(); grow(); });
+  });
+  renderTray(); grow();
+}
+function renderTray() {
+  tray.innerHTML = "";
+  tray.hidden = !pending.length;
+  $("#ask").classList.toggle("has-att", !!pending.length);
+  pending.forEach(x => {
+    const a = x.att;
+    const thumb = !a ? el("span", { class: "tr-wait", "aria-label": "Préparation…" })
+      : a.k === "img" ? el("img", { src: dataURL(a), alt: "" }) : el("span", { class: "tr-pdf", html: ICON.pdf });
+    tray.append(el("div", { class: "tr-item" + (a ? "" : " wait"), title: x.name }, thumb,
+      x.pdf || (a && a.k === "pdf") ? el("span", { class: "tr-name", text: x.name.replace(/\.pdf$/i, "") }) : null,
+      el("button", { type: "button", class: "tr-x", "aria-label": "Retirer " + x.name, html: ICON.x, onclick: () => { pending = pending.filter(y => y !== x); renderTray(); grow(); } })));
+  });
+}
+/* Le modèle choisi peut-il lire ces pièces jointes ? Sinon on prévient avant d'envoyer. */
+function attOK(att) {
+  const k = activeKey(); if (!k) return true;
+  const p = byId(k.p), see = canSee(p, k.model, (k.models || []).find(m => m.id === k.model));
+  const needEyes = att.some(a => a.k === "img" || (a.k === "pdf" && !nativePdf(p) && !(a.text && a.text.replace(/--- Page \d+ ---/g, "").trim().length > 20)));
+  if (see === false && needEyes) {
+    const alt = S.keys.find(x => x.id !== k.id && canSee(byId(x.p), x.model, (x.models || []).find(m => m.id === x.model)) === true);
+    toast(`${shortModel(k.model)} ne lit pas les ${att.some(a => a.k === "img") ? "photos" : "PDF scannés"}. ` + (alt ? "Choisis par exemple " + byId(alt.p).name + "." : "Prends un modèle Gemini (gratuit), par exemple."));
+    openPicker();
+    return false;
+  }
+  return true;
+}
+function attMenu() {
+  if (!matchMedia("(pointer:coarse)").matches) { pickIn.click(); return; }
+  const old = $(".att-menu"); if (old) { old.remove(); return; }
+  const menu = el("div", { class: "att-menu", role: "menu" },
+    el("button", { type: "button", role: "menuitem", html: ICON.cam + "Prendre une photo", onclick: () => { menu.remove(); camIn.click(); } }),
+    el("button", { type: "button", role: "menuitem", html: ICON.file + "Photo ou PDF", onclick: () => { menu.remove(); pickIn.click(); } }));
+  $("#composer").append(menu);
+  setTimeout(() => document.addEventListener("pointerdown", function close(e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener("pointerdown", close); } }), 0);
+}
+$("#btn-att").onclick = attMenu;
+[camIn, pickIn].forEach(inp => inp.onchange = () => { addFiles(inp.files); inp.value = ""; });
+input.addEventListener("paste", e => { const f = [...((e.clipboardData && e.clipboardData.files) || [])]; if (f.length) { e.preventDefault(); addFiles(f); } });
+document.addEventListener("dragover", e => { if (S.user && e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); document.body.classList.add("dropping"); } });
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+document.addEventListener("drop", e => { document.body.classList.remove("dropping"); if (S.user && e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
 
 async function sendMessage(text, opts = {}) {
   if (S.busy) return;
   if (!activeKey()) { toast("Ajoute d’abord une clé d’API."); openSettings(S.keys.length ? "keys" : "guide"); return; }
   if (msgsEl.querySelector(".hello")) msgsEl.innerHTML = "";
-  const m = { r: "u", t: text, ts: Date.now() }; if (opts.voice) m.voice = 1;
+  const m = { r: "u", t: text, ts: Date.now() }; if (opts.voice) m.voice = 1; if (opts.att && opts.att.length) m.att = opts.att;
   S.cur.msgs.push(m);
   msgsEl.append(userNode(m));
   await saveConv(S.cur, false);
@@ -264,7 +362,9 @@ async function answer(opts = {}) {
   msgsEl.append(node); scrollDown(true);
   const ctl = new AbortController();
   S.busy = ctl; sendBtn.classList.add("busy"); setSam("think");
-  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name, perso });
+  const see = canSee(p, k.model, (k.models || []).find(x => x.id === k.model));
+  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name, perso, native: nativePdf(p), vision: see !== false });
+  const sentAtt = messages.some(x => x.att && x.att.length);
   let raf = 0;
   const paint = () => { raf = 0; body.classList.remove("pending"); renderMarkdown(body, a.t, { cache: a._cache, choiceDone: true }); body.classList.add("cursor"); scrollDown(); };
   try {
@@ -273,7 +373,11 @@ async function answer(opts = {}) {
     if (!a.t.trim()) throw Object.assign(new Error("Réponse vide"), { kind: "empty" });
   } catch (e) {
     if (e.name === "AbortError") { if (!a.t) a.t = "_(Réponse arrêtée.)_"; }
-    else { a.err = e.kind === "empty" ? "Le modèle a renvoyé une réponse vide. Réessaie ou change de modèle." : explain(e, p); if (e.kind === "auth") { k.err = a.err; saveKeys(); updatePill(); } }
+    else {
+      a.err = e.kind === "empty" ? "Le modèle a renvoyé une réponse vide. Réessaie ou change de modèle." : explain(e, p);
+      if (sentAtt && (e.kind === "bad" || e.kind === "model" || e.kind === "format")) a.err += " Ce modèle ne sait peut-être pas lire les photos ou les PDF : essaie un modèle Gemini, qui les lit.";
+      if (e.kind === "auth") { k.err = a.err; saveKeys(); updatePill(); }
+    }
   } finally {
     cancelAnimationFrame(raf);
     S.busy = null; sendBtn.classList.remove("busy"); setSam(null);
