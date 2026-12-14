@@ -28,24 +28,7 @@
 <body>
 
 <!-- ================= Connexion (mêmes identifiants qu'Admifreeble et Scrollib) ================= -->
-<div id="gate" data-state="loading" role="dialog" aria-modal="true" aria-labelledby="gate-title">
-  <div class="gate-card">
-    <div class="gate-sam" id="gate-sam"></div>
-    <h1 id="gate-title">SAiM</h1>
-    <p class="gate-sub">Connecte-toi avec ton compte <b>Admifreeble</b> (le même que sur Scrollib).</p>
-    <form id="gate-form" autocomplete="on" novalidate>
-      <label for="gate-user">Nom d’utilisateur</label>
-      <input id="gate-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      <label for="gate-pass">Mot de passe <button type="button" id="gate-eye" class="linkbtn">Afficher</button></label>
-      <input id="gate-pass" name="password" type="password" autocomplete="current-password" required>
-      <button id="gate-submit" class="btn-main" type="submit">Se connecter</button>
-    </form>
-    <p id="gate-msg" role="alert"></p>
-    <p class="gate-loading">Connexion…</p>
-    <button type="button" id="gate-retry" class="btn-ghost" hidden>Réessayer</button>
-    <p class="gate-foot">Pas encore de compte ? Crée-le sur <a id="gate-admi" target="_blank" rel="noopener">Admifreeble</a>.</p>
-  </div>
-</div>
+<div id="gate" data-state="loading"></div>
 
 <!-- ================= Application ================= -->
 <div id="app" aria-hidden="true">
@@ -191,6 +174,7 @@
       <div class="eco" id="eco-links"></div>
       <div class="pref">
         <div><b>Compte</b><small>Connecté en tant que <span class="acct-name">…</span></small></div>
+        <a class="btn-ghost acct-sam" href="https://mart123z.github.io/SAM/compte.html#mes-parents">Mon compte et parents</a>
         <button type="button" class="btn-ghost" id="btn-logout">Se déconnecter</button>
       </div>
     </section>
@@ -213,6 +197,6 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/main.js?v=9"></script>
+<script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>

@@ -7,8 +7,8 @@
    Compte administrateur (« mat ») : AUCUNE limite. Chaque conversation a son propre document
    saim/{uid}/convs/{id} ; seule la conversation modifiée est réécrite (1 écriture par réponse). */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut }
-  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword,
+  updateProfile, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, getDocs, serverTimestamp }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -42,7 +42,8 @@ export function initCloud(onUser) {
     ref = user ? doc(fdb, "saim", user.uid) : null;
     const name = user ? (user.email || "").split("@")[0] : "";
     admin = !!user && name === ADMIN; uidCur = user ? user.uid : null; sent.clear(); forgetPerso();
-    onUser(user ? { uid: user.uid, name, isAdmin: admin } : null);
+    const parent = !!user && !String(user.email || "").toLowerCase().endsWith("@" + DOMAIN);
+    onUser(user ? { uid: user.uid, name, isAdmin: admin, parent, email: user.email, displayName: user.displayName } : null);
   });
 }
 export async function login(name, pass) {
@@ -51,6 +52,14 @@ export async function login(name, pass) {
   await signInWithEmailAndPassword(auth, n + "@" + DOMAIN, pass);
 }
 export async function logout() { await flush(); await signOut(auth); }
+/* Pour l'écran de connexion commun (connexion.js) : identifiant déjà transformé en adresse */
+export const signInEmail = (e, p) => signInWithEmailAndPassword(auth, e, p);
+export const createUser = async (e, p) => (await createUserWithEmailAndPassword(auth, e, p)).user;
+export const setName = (u, n) => updateProfile(u, { displayName: n });
+export const resetPassword = e => sendPasswordResetEmail(auth, e);
+export const signOutOnly = () => signOut(auth);
+/* Nouveau compte élève créé depuis SAiM : même document de départ que celui d'Admifreeble */
+export const initStudent = (u, name) => setDoc(doc(fdb, "users", u.uid), { name, created: serverTimestamp(), data: {} }, { merge: true }).catch(() => {});
 
 /* Lecture à l'ouverture : 1 document (élèves) ; pour l'admin, en plus, toutes ses conversations. */
 export async function pull() {

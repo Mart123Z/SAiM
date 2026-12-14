@@ -1,5 +1,6 @@
 /* SAiM : l'application (interface, conversations, clés d'API, mode conversation). */
 import { samSVG, samState, startBlinking, setSamAnims, SAM_ANIMS } from "./sam.js?v=2";
+import { createGate, SAM_ACCOUNT } from "./connexion.js?v=1";
 import { PROVIDERS, byId, detect, identify, listModels, chat, explain, canSee, nativePdf } from "./providers.js";
 import { fromFile, dataURL, blobOf, MAX_FILES } from "./attach.js";
 import { Convs, Local, uidGen } from "./store.js";
@@ -27,8 +28,22 @@ const ICON = {
 const S = { user: null, convs: [], cur: null, keys: [], active: null, prefs: {}, busy: null, voiceTurn: false, cloud: null };
 
 /* ---------------- Démarrage ---------------- */
-$("#gate-sam").innerHTML = samSVG("draw s-idle");
-$("#gate-admi").href = (window.ECOSYSTEM || {}).admifreeble || "#";
+/* Écran de connexion commun (connexion.js, identique dans les 5 dépôts), avec SAM en logo */
+const gateUI = createGate({
+  el: $("#gate"),
+  app: { key: "saim", name: "SAiM", sub: "Pose tes questions à SAM, ton assistant de révision." },
+  mountLogo: el => { el.innerHTML = samSVG("draw s-idle"); el.addEventListener("click", () => samState(el, "wake")); },
+  api: {
+    signIn: (e, p) => cloud.signInEmail(e, p),
+    createUser: (e, p) => cloud.createUser(e, p),
+    setName: (u, n) => cloud.setName(u, n),
+    resetPassword: e => cloud.resetPassword(e),
+    signOut: () => cloud.signOutOnly()
+  },
+  onStudentCreated: (u, name) => cloud.initStudent(u, name),
+  onError: () => samState($("#sg-logo"), "error")
+});
+$$(".acct-sam").forEach(a => a.href = SAM_ACCOUNT + "#mes-parents");
 $("#btn-sam").innerHTML = samSVG("s-idle");
 $("#convo-sam").innerHTML = samSVG("s-idle");
 startBlinking();
@@ -42,26 +57,17 @@ import("./cloud.js").then(m => {
 
 function gate(state, msg) {
   document.documentElement.classList.add("locked");
-  $("#gate").dataset.state = state;
-  if (msg !== undefined) $("#gate-msg").textContent = msg;
+  gateUI.show(state, msg);
 }
-$("#gate-eye").onclick = () => { const p = $("#gate-pass"); const show = p.type === "password"; p.type = show ? "text" : "password"; $("#gate-eye").textContent = show ? "Masquer" : "Afficher"; };
-$("#gate-form").onsubmit = async e => {
-  e.preventDefault();
-  if (!cloud) return;
-  const b = $("#gate-submit"); b.disabled = true; $("#gate-msg").textContent = "Connexion…";
-  try { await cloud.login($("#gate-user").value, $("#gate-pass").value); }
-  catch (err) { $("#gate-msg").textContent = cloud.authError(err); samState($("#gate-sam"), "error"); }
-  finally { b.disabled = false; }
-};
-$("#gate-retry").onclick = () => location.reload();
 
 async function onUser(u) {
   if (!u) {
     S.user = null; S.convs = []; S.cur = null;
-    gate("form", ""); setTimeout(() => $("#gate-user").focus(), 60);
+    gate("form", "");
     return;
   }
+  /* Compte parent : il n'a pas de conversations ; on l'envoie vers son espace parent */
+  if (u.parent) { S.user = null; document.documentElement.classList.add("locked"); gateUI.parent({ email: u.email, displayName: u.displayName }); return; }
   gate("loading", "");
   S.user = u;
   S.prefs = Local.prefs(u.uid);
@@ -100,7 +106,7 @@ async function onUser(u) {
   if (S.active && !S.keys.some(k => k.id === S.active.key)) S.active = null;
   if (!S.active && S.keys.length) setActive(S.keys[0].id, S.keys[0].model);
   document.documentElement.classList.remove("locked");
-  $("#gate").dataset.state = "off";
+  gateUI.show("off");
   $("#app").setAttribute("aria-hidden", "false");
   KB.load().then(() => { if (!S.cur || !S.cur.msgs.length) showHello(); }).catch(() => toast("Les cours n’ont pas pu être chargés."));
   updatePill();
