@@ -326,6 +326,8 @@ body.dropping #composer .ask{outline:2.5px dashed var(--acc);outline-offset:3px}
 .h-item{display:flex;align-items:center;gap:6px;background:none;border-radius:10px;min-height:40px;padding:0 4px 0 10px;text-align:left;width:100%}
 .h-item.on{background:var(--soft);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
 .h-item .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px;padding:9px 0}
+.h-item .h-src{flex:none;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#A3172C;background:#FBEFF1;border-radius:999px;padding:2px 7px}
+@media (prefers-color-scheme:dark){.h-item .h-src{color:#E4596D;background:#3B1D22}}
 .h-item .del{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--muted);opacity:.0;transition:opacity .15s}
 .h-item:hover .del,.h-item.on .del,.h-item:focus-within .del{opacity:1}
 .h-item .del svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}

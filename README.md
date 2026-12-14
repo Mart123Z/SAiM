@@ -9,5 +9,6 @@
 - Mode conversation à la voix en touchant la mascotte.
 - Gratuit : chaque élève colle sa propre clé d'API (fournisseur reconnu automatiquement, plusieurs clés possibles).
 - Mêmes comptes qu'Admifreeble et Scrollib ; 3 dernières conversations sur le compte, les autres sur l'appareil.
+- Post-it SAM dans Admifreeble : logo SAiM au surlignage et sur les QCM / flashcards ; les conversations arrivent dans l'historique avec l'étiquette « Admifreeble » (`#c=identifiant` ouvre une conversation).
 
 Mode d'emploi complet : [LISEZ-MOI.txt](LISEZ-MOI.txt) · Règles Firestore : [regles-firestore.txt](regles-firestore.txt)

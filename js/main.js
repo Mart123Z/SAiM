@@ -95,6 +95,8 @@ async function onUser(u) {
     }
   } catch (e) { toast("Hors ligne : historique de cet appareil seulement."); }
   S.convs = await Convs.all(u.uid);
+  // Conversations commencées ailleurs sur cet appareil (post-it SAM d'Admifreeble) : recopiées sur le compte si besoin.
+  if (S.convs.some(c => c.src && c.msgs.length)) pushCloud();
   if (S.active && !S.keys.some(k => k.id === S.active.key)) S.active = null;
   if (!S.active && S.keys.length) setActive(S.keys[0].id, S.keys[0].model);
   document.documentElement.classList.remove("locked");
@@ -103,7 +105,10 @@ async function onUser(u) {
   KB.load().then(() => { if (!S.cur || !S.cur.msgs.length) showHello(); }).catch(() => toast("Les cours n’ont pas pu être chargés."));
   updatePill();
   renderHistory();
-  openConv(S.convs[0] && S.convs[0].msgs.length && Date.now() - S.convs[0].updated < 6 * 3600e3 ? S.convs[0].id : null);
+  // Lien direct vers une conversation (« Ouvrir dans SAiM » depuis le post-it d'Admifreeble) : #c=identifiant
+  const want = (location.hash.match(/^#c=([\w-]+)$/) || [])[1];
+  if (want) history.replaceState(null, "", location.pathname + location.search);
+  openConv(want && S.convs.some(c => c.id === want) ? want : S.convs[0] && S.convs[0].msgs.length && Date.now() - S.convs[0].updated < 6 * 3600e3 ? S.convs[0].id : null);
   refreshModelsQuietly();
 }
 
@@ -512,7 +517,7 @@ function renderHistory() {
   if (!list.length) { box.append(el("p", { class: "h-empty", text: "Tes conversations apparaîtront ici." })); return; }
   const item = c => {
     const b = el("div", { class: "h-item" + (S.cur && c.id === S.cur.id ? " on" : ""), role: "button", tabindex: "0", title: c.title },
-      el("span", { class: "ttl", text: c.title || "Conversation" }));
+      el("span", { class: "ttl", text: c.title || "Conversation" }), c.src === "admi" ? el("span", { class: "h-src", title: "Commencée depuis un post-it d’Admifreeble", text: "Admifreeble" }) : null);
     b.onclick = e => { if (!e.target.closest(".del")) openConv(c.id); };
     b.onkeydown = e => { if (e.key === "Enter") openConv(c.id); };
     const del = el("button", { type: "button", class: "del", "aria-label": "Supprimer cette conversation", html: ICON.x });
@@ -715,3 +720,21 @@ function openPicker() {
 let toastT = null;
 function toast(t) { const x = $("#toast"); x.textContent = t; x.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => x.classList.remove("on"), 2600); }
 window.addEventListener("online", () => toast("De retour en ligne"));
+
+/* Retour sur l'onglet : une conversation a peut-être été commencée depuis un post-it d'Admifreeble (même appareil). */
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !S.user || S.busy) return;
+  try {
+    const list = await Convs.all(S.user.uid);
+    let fresh = false;
+    S.convs = list.map(c => { if (!S.cur || c.id !== S.cur.id) return c; if (c.updated > S.cur.updated) { Object.assign(S.cur, c); fresh = true; } return S.cur; });
+    if (fresh) renderAll();
+    if (S.cur && S.cur.msgs.length && !S.convs.includes(S.cur)) S.convs.unshift(S.cur);
+    S.convs.sort((a, b) => b.updated - a.updated);
+    renderHistory();
+  } catch (e) {}
+});
+window.addEventListener("hashchange", () => {
+  const want = (location.hash.match(/^#c=([\w-]+)$/) || [])[1];
+  if (want && S.user && S.convs.some(c => c.id === want)) { history.replaceState(null, "", location.pathname + location.search); openConv(want); }
+});

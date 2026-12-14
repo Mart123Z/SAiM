@@ -588,7 +588,7 @@ function variationsW(d) {
 let mermaidP = null;
 function loadMermaid() {
   if (mermaidP) return mermaidP;
-  mermaidP = new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "vendor/mermaid.min.js"; sc.onload = () => {
+  mermaidP = new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = new URL("../vendor/mermaid.min.js", import.meta.url).href; sc.onload = () => {
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, flowchart: { htmlLabels: false, curve: "basis" }, theme: dark ? "dark" : "base", fontFamily: "-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif",
       themeVariables: dark ? {} : { primaryColor: "#EEE7FB", primaryBorderColor: "#7B4FD6", primaryTextColor: "#1C1C1E", lineColor: "#6E6E73", secondaryColor: "#E4EDFC", tertiaryColor: "#E0F3E8", fontSize: "15px" } });
