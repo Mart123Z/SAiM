@@ -13,6 +13,8 @@ export function tokens(s) {
     .split(/[^a-z0-9]+/).filter(w => w && (w.length > 1 || /\d/.test(w)) && !STOP.has(w)).map(stem);
 }
 
+/* Adresse des cours calculée depuis ce fichier : Admifreeble importe aussi ce module (post-it SAM). */
+const DATA = new URL("../data/", import.meta.url).href;
 let catalog = null, chunks = [], ready = null, idx = null;
 const chap = new Map();   // id → { c: matière, ch: chapitre }
 const courseSem = new Map();   // id de matière → semestre
@@ -31,10 +33,10 @@ export const KB = {
   load() {
     if (ready) return ready;
     ready = (async () => {
-      catalog = await (await fetch("data/catalog.json")).json();
+      catalog = await (await fetch(DATA + "catalog.json")).json();
       catalog.courses.forEach(c => { courseSem.set(c.id, c.sem || 1); c.chapters.forEach(ch => chap.set(ch.id, { c, ch })); });
       const lists = await Promise.all(catalog.courses.filter(c => c.n).map(c =>
-        fetch("data/kb-" + c.id + ".json").then(r => r.json()).then(l => l.map(x => Object.assign(x, { c: c.id }))).catch(() => [])));
+        fetch(DATA + "kb-" + c.id + ".json").then(r => r.json()).then(l => l.map(x => Object.assign(x, { c: c.id }))).catch(() => [])));
       chunks = lists.flat();
       build();
       return true;

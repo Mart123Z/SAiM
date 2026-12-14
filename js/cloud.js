@@ -99,13 +99,13 @@ export async function drop(ids) {
 
 /* Conversation → version compacte pour le compte (pas de texte gigantesque, pas de pièce jointe). */
 function compact(c) {
-  return { id: c.id, title: String(c.title || "").slice(0, 120), created: c.created, updated: c.updated,
+  return { ...(c.src ? { src: String(c.src).slice(0, 20) } : {}), id: c.id, title: String(c.title || "").slice(0, 120), created: c.created, updated: c.updated,
     msgs: (c.msgs || []).map(m => { const o = { r: m.r, t: String(m.t || "").slice(0, 24000) }; if (m.ts) o.ts = m.ts; if (m.model) o.model = String(m.model).slice(0, 80); if (m.voice) o.voice = 1;
       // Pièces jointes : seulement leur type (« img », « pdf »), jamais leur contenu ni leur nom : elles restent sur l'appareil.
       const pj = m.att && m.att.length ? m.att.map(a => a.k) : m.pj; if (pj && pj.length) o.pj = pj.slice(0, 8).map(k => (k === "pdf" ? "pdf" : "img"));
       return o; }) };
 }
-function fit(convs) {
+export function fit(convs) {
   const out = convs.map(compact);
   const size = () => new Blob([JSON.stringify(out)]).size;
   while (size() > MAX_BYTES) {
