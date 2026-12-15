@@ -413,7 +413,7 @@ async function readPerso() {
   if (S.prefs.useMieseg) tasks.push(wait(cloud.readMieseg()).then(v => { p.mieseg = v || []; }, () => { p.mieseg = null; }));
   if (S.prefs.useAdmi) tasks.push(wait(cloud.readAdmi()).then(v => { p.admi = v || {}; }, () => { p.admi = null; }));
   /* Agenda (Ultra) : cours Outlook, dates Admifreeble, dates perso et dates ajoutées par SAM */
-  tasks.push(wait(import("./agenda.js?v=1").then(async A => { const v = await A.loadAll(); p.agenda = { ok: !!v.ok, text: A.promptText(v), rule: A.AGENDA_RULE }; })).catch(() => {}));
+  tasks.push(wait(import("./agenda.js?v=2").then(async A => { const v = await A.loadAll(); p.agenda = { ok: !!v.ok, text: A.promptText(v), rule: A.AGENDA_RULE }; })).catch(() => {}));
   await Promise.all(tasks);
   // Objectif choisi dans Mieseg : même origine (mart123z.github.io), donc même localStorage sur cet appareil.
   let t = NaN; try { t = parseFloat(String(localStorage.getItem("objectif") || "").replace(",", ".")); } catch (e) {}

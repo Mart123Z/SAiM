@@ -12,7 +12,7 @@ export const col = (c, i = 0) => {
   return k === "ink" ? "var(--ink)" : `var(--${k})`;
 };
 const colSoft = (c, i = 0) => { const v = col(c, i); return v.startsWith("var(--") && v !== "var(--ink)" ? v.replace(")", "-s)") : "var(--soft)"; };
-const SPECIAL = new Set(["source", "sources", "choix", "carte", "map", "graphique", "graph", "chart", "frise", "timeline", "schema", "schéma", "mermaid", "qcm", "quiz", "variations", "signes", "agenda"]);
+const SPECIAL = new Set(["source", "sources", "choix", "carte", "map", "graphique", "graph", "chart", "frise", "timeline", "schema", "schéma", "mermaid", "qcm", "quiz", "variations", "signes", "agenda", "rappels"]);
 const CALLOUTS = { definition: "Définition", theoreme: "Théorème", propriete: "Propriété", formule: "Formule", methode: "Méthode", exemple: "Exemple",
   attention: "Attention", piege: "Piège", astuce: "Astuce", retenir: "À retenir", resume: "En résumé", date: "Date clé", contexte: "Contexte" };
 
@@ -130,7 +130,7 @@ export function renderMarkdown(el, text, ctx = {}) {
     navigator.clipboard && navigator.clipboard.writeText(btn.nextElementSibling.textContent).then(() => { btn.textContent = "Copié"; setTimeout(() => btn.textContent = "Copier", 1500); });
   });
 }
-const waiting = l => ({ agenda: "SAM prépare des dates pour ton calendrier…", carte: "SAM dessine une carte…", map: "SAM dessine une carte…", graphique: "SAM trace un graphique…", graph: "SAM trace un graphique…", chart: "SAM trace un graphique…", frise: "SAM construit une frise…", timeline: "SAM construit une frise…", qcm: "SAM prépare un QCM…", quiz: "SAM prépare un QCM…", choix: "…", source: "…", sources: "…" }[l] || "SAM prépare un schéma…");
+const waiting = l => ({ rappels: "SAM prépare tes rappels…", agenda: "SAM prépare des dates pour ton calendrier…", carte: "SAM dessine une carte…", map: "SAM dessine une carte…", graphique: "SAM trace un graphique…", graph: "SAM trace un graphique…", chart: "SAM trace un graphique…", frise: "SAM construit une frise…", timeline: "SAM construit une frise…", qcm: "SAM prépare un QCM…", quiz: "SAM prépare un QCM…", choix: "…", source: "…", sources: "…" }[l] || "SAM prépare un schéma…");
 
 function parseJSON(t) {
   let x = String(t || "").trim();
@@ -152,6 +152,7 @@ function widget(b, ctx) {
       case "qcm": case "quiz": return qcmW(parseJSON(b.text));
       case "variations": case "signes": return variationsW(parseJSON(b.text));
       case "agenda": return agendaW(parseJSON(b.text));
+      case "rappels": return rappelsW(parseJSON(b.text));
       default: return mermaidW(b.text);
     }
   } catch (e) {
@@ -217,7 +218,7 @@ function agendaW(d) {
   btn.onclick = async () => {
     btn.disabled = true; msg.textContent = "Ajout…";
     try {
-      const A = await import("./agenda.js?v=1");
+      const A = await import("./agenda.js?v=2");
       const acc = await A.access();
       if (!acc.ok) throw new Error(acc.why === "signin" ? "Connecte-toi d’abord." : "Le calendrier perso est réservé à l’abonnement Ultra.");
       const n = await A.addEvents(list, "sam"); A.forget();
@@ -232,6 +233,38 @@ function agendaW(d) {
       h("span", { class: "agw-d", text: day(String(e.date).trim()) + (e.heure || e.time ? " · " + (e.heure || e.time) + (e.fin || e.end ? "–" + (e.fin || e.end) : "") : "") }),
       h("span", { class: "agw-t" }, h("b", { text: String(e.titre || e.title).slice(0, 140) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null),
       h("span", { class: "agw-y", text: TY[String(e.type || "").toLowerCase()] || "" })))),
+    h("div", { class: "agw-f" }, btn, msg));
+}
+/* Rappels proposés par SAM pour l'onglet Rappels d'Admifreeble (Ultra) */
+function rappelsW(d) {
+  const list = (Array.isArray(d) ? d : (d && (d.rappels || d.taches || d.tâches || d.tasks)) || []).filter(e => e && (e.titre || e.title));
+  if (!list.length) return h("div", { class: "wdg wdg-err", text: "Aucun rappel valable dans cette proposition." });
+  const sig = "saim-rp-" + hash(JSON.stringify(list));
+  let done = false; try { done = !!localStorage.getItem(sig); } catch (e) {}
+  const P = ["", "!", "!!", "!!!"];
+  const day = s => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ""))) return ""; const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }); };
+  const msg = h("span", { class: "ag-msg", role: "status" });
+  const btn = h("button", { type: "button", class: "btn-main", text: done ? "Déjà ajouté aux rappels" : (list.length > 1 ? "Ajouter ces " + list.length + " rappels" : "Ajouter aux rappels") });
+  if (done) btn.disabled = true;
+  btn.onclick = async () => {
+    btn.disabled = true; msg.textContent = "Ajout…";
+    try {
+      const A = await import("./agenda.js?v=2");
+      const acc = await A.access();
+      if (!acc.ok) throw new Error(acc.why === "signin" ? "Connecte-toi d’abord." : "Les rappels sont réservés à l’abonnement Ultra.");
+      const n = await A.addRappels(list, "sam"); A.forget();
+      try { localStorage.setItem(sig, String(Date.now())); } catch (e) {}
+      btn.textContent = n > 1 ? n + " rappels ajoutés ✓" : "Rappel ajouté ✓";
+      msg.textContent = ""; msg.append(h("a", { href: ((window.ECOSYSTEM || {}).admifreeble || (location.pathname.includes("/admifreeble") ? "" : "../admifreeble/")) + "#rappels", target: "_blank", rel: "noopener", text: "Voir les rappels" }));
+    } catch (e) { btn.disabled = false; msg.textContent = (e && e.code === "permission-denied") ? "Refusé par Firebase : réservé à Ultra (ou règles pas à jour)." : (e && e.message) || "Impossible d’ajouter."; }
+  };
+  return h("div", { class: "wdg agw rpw" },
+    h("p", { class: "agw-h" }, h("b", { text: "Proposé pour tes rappels" }), h("small", { text: "Onglet Rappels d’Admifreeble" })),
+    h("ul", {}, list.slice(0, 60).map(e => {
+      const pr = Math.max(0, Math.min(3, +(e.priorite != null ? e.priorite : e.prio) || 0)), ev = e.evaluation === true || e.eval === true, du = +(e.duree || e.dur) || 0;
+      const sub = [String(e.matiere || e.course || ""), day(e.echeance || e.due || e.date), ev ? "évaluation" : "", du ? "≈ " + du + " min" : ""].filter(Boolean).join(" · ");
+      return h("li", {}, h("span", { class: "agw-d", text: sub }), h("span", { class: "agw-t" }, h("b", { text: (pr ? P[pr] + " " : "") + String(e.titre || e.title).slice(0, 200) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null), h("span", { class: "agw-y", text: ev ? "Éval." : "" }));
+    })),
     h("div", { class: "agw-f" }, btn, msg));
 }
 function hash(s) { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36); }

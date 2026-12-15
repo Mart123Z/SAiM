@@ -223,6 +223,32 @@ function expand(rule, start, to, cb) {
 const KEY_RE = /\b(exam|examen|partiel|partiels|midterm|final|finals|contr[ôo]le|ds|test|quiz|oral|soutenance|rendu|deadline|évaluation|evaluation|assessment)\b/i;
 function guessType(t, allDay) { return /\b(exam|examen|partiel|midterm|final|contr[ôo]le|ds|évaluation|evaluation|assessment|oral|soutenance)\b/i.test(t) ? "exam" : /\b(rendu|deadline)\b/i.test(t) ? "rendu" : allDay ? "info" : "cours"; }
 
+/* ---------- Rappels (tâches) : users/{uid}/rappels/{id} ---------- */
+export async function readRappels() {
+  const { db, u } = ctx();
+  const qs = await getDocs(collection(db, "users", u.uid, "rappels"));
+  return qs.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(t => t.title);
+}
+export function cleanRappel(e, src) {
+  const s = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+  const title = s(e.title || e.titre, 200); if (!title) return null;
+  const due = s(e.due || e.echeance || e.échéance || e.date, 10), time = s(e.time || e.heure, 5);
+  const prio = Math.max(0, Math.min(3, Math.round(+(e.prio != null ? e.prio : e.priorite != null ? e.priorite : e.priorité) || 0)));
+  const ev = e.eval != null ? e.eval : e.evaluation != null ? e.evaluation : e.évaluation;
+  return { title, note: s(e.note, 2000), course: s(e.course || e.matiere || e.matière, 30).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9-]/g, ""),
+    due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "", time: /^\d{2}:\d{2}$/.test(time) ? time : "", prio, eval: ev === true || ev === "oui" || ev === 1,
+    dur: Math.max(0, Math.min(600, Math.round(+(e.dur || e.duree || e.durée) || 0))), done: false, src: src === "sam" ? "sam" : "perso", ts: Date.now() };
+}
+export async function addRappels(list, src) {
+  const { db, u } = ctx();
+  const ok = (list || []).map(e => cleanRappel(e, src)).filter(Boolean).slice(0, 60);
+  if (!ok.length) throw new Error("Aucun rappel valable à ajouter.");
+  const b = writeBatch(db);
+  ok.forEach(e => b.set(doc(collection(db, "users", u.uid, "rappels")), e));
+  await b.commit();
+  return ok.length;
+}
+
 /* ---------- Tout charger d'un coup (SAM) ---------- */
 let allCache = null;
 export async function loadAll(maxAge = 3 * 60e3) {
@@ -235,7 +261,9 @@ export async function loadAll(maxAge = 3 * 60e3) {
   if (mine.ics) { try { ics = (await fetchIcs(mine.ics, maxAge)).events; } catch (e) { icsErr = e.message || "illisible"; } }
   let pub = [];
   try { const qs = await getDocs(collection(ctx().db, "events")); pub = qs.docs.map(d => Object.assign({ src: "admin" }, d.data())); } catch (e) {}
-  const v = { ok: true, mine: mine.list, hasIcs: !!mine.ics, ics, icsErr, pub };
+  let tasks = [];
+  try { tasks = await readRappels(); } catch (e) {}
+  const v = { ok: true, mine: mine.list, hasIcs: !!mine.ics, ics, icsErr, pub, tasks };
   allCache = { uid: u.uid, at: Date.now(), v };
   return v;
 }
@@ -244,7 +272,7 @@ export function forget() { allCache = null; }
 /* ---------- Texte pour SAM ---------- */
 export function promptText(a) {
   if (!a) return "";
-  if (!a.ok) return "AGENDA DE L’ÉLÈVE : non disponible (fonction réservée à l’abonnement Ultra). Si l’élève te demande de lire son emploi du temps ou d’ajouter des dates à son calendrier, explique que c’est possible avec Ultra (calendrier d’Admifreeble, ou page Abonnements) ; n’écris pas de bloc ```agenda.";
+  if (!a.ok) return "AGENDA ET RAPPELS DE L’ÉLÈVE : non disponibles (fonctions réservées à l’abonnement Ultra). Si l’élève te demande de lire son emploi du temps ou ses rappels, d’ajouter des dates à son calendrier ou de planifier ses devoirs, explique que c’est possible avec Ultra (calendrier et onglet Rappels d’Admifreeble, ou page Abonnements) ; tu peux quand même l’aider à faire un plan dans la conversation. N’écris pas de bloc ```agenda ni ```rappels.";
   const today = ymd(new Date()), soon = ymd(new Date(Date.now() + 14 * 864e5));
   const day = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", year: s.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric" }); };
   const tm = e => e.time ? e.time + (e.end ? "–" + e.end : "") + " " : "";
@@ -261,10 +289,21 @@ export function promptText(a) {
   L.push("Ensuite, dates importantes (examens, rendus, dates perso et dates ajoutées) :" + (far.length ? "" : " aucune pour l’instant."));
   far.forEach(e => L.push("- " + day(e.date) + " : " + label(e)));
   if (lastIcs) L.push("Dernier cours Outlook connu : " + day(lastIcs.date) + ".");
+  const P = ["", "basse", "moyenne", "haute"];
+  const open = (a.tasks || []).filter(t => !t.done).sort((x, y) => ((x.due || "9999") + (x.time || "")).localeCompare((y.due || "9999") + (y.time || "")) || (y.prio || 0) - (x.prio || 0)).slice(0, 150);
+  const doneN = (a.tasks || []).filter(t => t.done).length;
+  L.push("\nRAPPELS DE L’ÉLÈVE (travail à faire, onglet Rappels d’Admifreeble) : " + open.length + " à faire" + (doneN ? ", " + doneN + " terminés" : "") + (open.length ? " :" : "."));
+  open.forEach(t => L.push("- " + t.title + " — " + [t.course ? "matière " + t.course : "", t.due ? "pour le " + day(t.due) + (t.time ? " " + t.time : "") + (t.due < today ? " (EN RETARD)" : "") : "sans échéance", t.prio ? "priorité " + P[t.prio] : "", t.eval ? "ÉVALUATION" : "", t.dur ? "≈ " + t.dur + " min" : "durée non estimée", t.src === "sam" ? "ajouté par SAM" : ""].filter(Boolean).join(" · ") + (t.note ? " — " + String(t.note).slice(0, 200) : "")));
   return L.join("\n");
 }
 export const AGENDA_RULE = `AJOUTER DES DATES AU CALENDRIER D’ADMIFREEBLE : quand l’élève te demande un planning de révision, te donne une date d’examen ou de rendu, ou accepte que tu l’ajoutes, mets un bloc
 \`\`\`agenda
 {"evenements":[{"date":"AAAA-MM-JJ","heure":"HH:MM","fin":"HH:MM","titre":"Révision droit · ch. 3","type":"revision","matiere":"droit","note":"Fiche + QCM du chapitre 3"}]}
 \`\`\`
-type : revision, exam, rendu, cours ou info ; matiere : début des identifiants de chapitre (eco, droit, maths…) ou vide ; heure, fin et note facultatives. L’élève voit les dates et un bouton pour les ajouter : rien n’est ajouté sans son clic. Place les révisions sur des créneaux libres (évite ses cours), étale-les jusqu’à l’examen, 40 dates au plus par bloc, et n’ajoute jamais ses cours Outlook (déjà dans le calendrier). Les dates que tu ajoutes s’affichent dans une couleur à part.`;
+type : revision, exam, rendu, cours ou info ; matiere : début des identifiants de chapitre (eco, droit, maths…) ou vide ; heure, fin et note facultatives. L’élève voit les dates et un bouton pour les ajouter : rien n’est ajouté sans son clic. Place les révisions sur des créneaux libres (évite ses cours), étale-les jusqu’à l’examen, 40 dates au plus par bloc, et n’ajoute jamais ses cours Outlook (déjà dans le calendrier). Les dates que tu ajoutes s’affichent dans une couleur à part.
+PLANIFIER LES DEVOIRS (RAPPELS) : si l’élève te demande de planifier ses devoirs (« je veux avoir tout fini pour vendredi »), fais un rétroplanning : pars de l’échéance de chaque rappel (ou de la date qu’il te donne), découpe le travail en créneaux précis d’après la durée estimée (« 15 min : finir l’exercice 3 », « 2 × 25 min pour le dossier »), place-les sur ses créneaux libres entre ses cours, les plus urgents et prioritaires d’abord, avec une marge avant chaque échéance et les évaluations préparées sur plusieurs jours (révision espacée). Si une durée manque, estime-la et dis-le. Écris chaque créneau dans le bloc agenda avec "heure" et "fin" exactes et le titre du rappel dans "titre" (ex. "15 min · Exercice 3 maths"), et résume le plan en quelques lignes. Pour une ÉVALUATION, propose les exercices précis d’Admifreeble (QCM, flashcards, exercices corrigés des chapitres concernés, voir le CATALOGUE) dans les créneaux, et un bloc source avec "qcm": true.
+AJOUTER DES RAPPELS : si l’élève te dicte du travail à faire, propose de l’ajouter à ses rappels avec un bloc
+\`\`\`rappels
+{"rappels":[{"titre":"Exercices 4 à 7 p. 154","matiere":"maths","echeance":"AAAA-MM-JJ","heure":"","priorite":2,"evaluation":false,"duree":30,"note":""}]}
+\`\`\`
+priorite : 0 (aucune) à 3 (haute) ; duree en minutes ; echeance, heure et note facultatives. L’élève les ajoute d’un clic.`;
