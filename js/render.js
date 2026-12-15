@@ -231,7 +231,7 @@ function agendaW(d) {
     h("p", { class: "agw-h" }, h("b", { text: "Proposé pour ton calendrier" }), h("small", { text: "Couleur SAM dans Admifreeble" })),
     h("ul", {}, list.slice(0, 60).map(e => h("li", {},
       h("span", { class: "agw-d", text: day(String(e.date).trim()) + (e.heure || e.time ? " · " + (e.heure || e.time) + (e.fin || e.end ? "–" + (e.fin || e.end) : "") : "") }),
-      h("span", { class: "agw-t" }, h("b", { text: String(e.titre || e.title).slice(0, 140) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null),
+      h("span", { class: "agw-t" }, h("b", { text: String(e.titre || e.title).slice(0, 140) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null, chChips(e.chapitres || e.chs || e.chapters)),
       h("span", { class: "agw-y", text: TY[String(e.type || "").toLowerCase()] || "" })))),
     h("div", { class: "agw-f" }, btn, msg));
 }
@@ -263,9 +263,16 @@ function rappelsW(d) {
     h("ul", {}, list.slice(0, 60).map(e => {
       const pr = Math.max(0, Math.min(3, +(e.priorite != null ? e.priorite : e.prio) || 0)), ev = e.evaluation === true || e.eval === true, du = +(e.duree || e.dur) || 0;
       const sub = [String(e.matiere || e.course || ""), day(e.echeance || e.due || e.date), ev ? "évaluation" : "", du ? "≈ " + du + " min" : ""].filter(Boolean).join(" · ");
-      return h("li", {}, h("span", { class: "agw-d", text: sub }), h("span", { class: "agw-t" }, h("b", { text: (pr ? P[pr] + " " : "") + String(e.titre || e.title).slice(0, 200) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null), h("span", { class: "agw-y", text: ev ? "Éval." : "" }));
+      return h("li", {}, h("span", { class: "agw-d", text: sub }), h("span", { class: "agw-t" }, h("b", { text: (pr ? P[pr] + " " : "") + String(e.titre || e.title).slice(0, 200) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null, chChips(e.chapitres || e.chs || e.chapters)), h("span", { class: "agw-y", text: ev ? "Éval." : "" }));
     })),
     h("div", { class: "agw-f" }, btn, msg));
+}
+/* Liens vers les chapitres d'Admifreeble cités dans une date ou un rappel proposé par SAM */
+function chChips(v) {
+  const arr = Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,;]+/) : [];
+  const ids = [...new Set(arr.map(x => String(x && (x.ch || x.id) || x).trim().toLowerCase()))].filter(id => KB.chapter(id));
+  if (!ids.length) return null;
+  return h("span", { class: "agw-chs" }, ids.slice(0, 12).map(id => { const { c, ch } = KB.chapter(id); return h("a", { href: KB.link(id), target: "_blank", rel: "noopener", style: `--cc:${c.color}`, title: ch.title }, h("b", { text: c.short }), " " + ch.label); }));
 }
 function hash(s) { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36); }
 

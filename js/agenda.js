@@ -66,6 +66,12 @@ export async function setIcs(url) {
 export async function clearIcs() { const { db, u } = ctx(); await deleteDoc(doc(db, "users", u.uid, "agenda", ICS_ID)); icsCache = null; }
 export async function removeEvent(id) { const { db, u } = ctx(); if (id && id !== ICS_ID) await deleteDoc(doc(db, "users", u.uid, "agenda", id)); }
 
+/* Chapitres liés (identifiants du catalogue, ex. "scratch-4") : liste ou texte "scratch-4, scratch-5". */
+export function cleanChs(v) {
+  const arr = Array.isArray(v) ? v : typeof v === "string" ? v.split(/[\s,;]+/) : [];
+  return [...new Set(arr.map(x => String(x && (x.ch || x.id) || x).trim().toLowerCase()).filter(x => /^[a-z0-9]+-[a-z0-9-]{1,30}$/.test(x)))].slice(0, 12);
+}
+const withChs = e => { const c = cleanChs(e.chs || e.chapitres || e.chapters); return c.length ? { chs: c } : {}; };   /* champ seulement s'il y a des chapitres */
 /* Nettoie un événement (venu d'un formulaire ou de SAM) avant de l'enregistrer. */
 export function cleanEvent(e, src) {
   const s = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
@@ -74,7 +80,7 @@ export function cleanEvent(e, src) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + "T12:00")) || !title) return null;
   let type = s(e.type, 20).toLowerCase(); if (!TYPES[type]) type = /exam|partiel/.test(type) ? "exam" : /r[ée]vis/.test(type) ? "revision" : "info";
   return { date, time: /^\d{2}:\d{2}$/.test(time) ? time : "", end: /^\d{2}:\d{2}$/.test(end) ? end : "", title, type,
-    course: s(e.course || e.matiere || e.matière, 30).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9-]/g, ""), note: s(e.note, 1000), src: src === "sam" ? "sam" : "perso", ts: Date.now() };
+    course: s(e.course || e.matiere || e.matière, 30).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9-]/g, ""), note: s(e.note, 1000), src: src === "sam" ? "sam" : "perso", ts: Date.now(), ...withChs(e) };
 }
 export async function addEvents(list, src) {
   const { db, u } = ctx();
@@ -237,7 +243,7 @@ export function cleanRappel(e, src) {
   const ev = e.eval != null ? e.eval : e.evaluation != null ? e.evaluation : e.évaluation;
   return { title, note: s(e.note, 2000), course: s(e.course || e.matiere || e.matière, 30).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9-]/g, ""),
     due: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : "", time: /^\d{2}:\d{2}$/.test(time) ? time : "", prio, eval: ev === true || ev === "oui" || ev === 1,
-    dur: Math.max(0, Math.min(600, Math.round(+(e.dur || e.duree || e.durée) || 0))), done: false, src: src === "sam" ? "sam" : "perso", ts: Date.now() };
+    dur: Math.max(0, Math.min(600, Math.round(+(e.dur || e.duree || e.durée) || 0))), done: false, src: src === "sam" ? "sam" : "perso", ts: Date.now(), ...withChs(e) };
 }
 export async function addRappels(list, src) {
   const { db, u } = ctx();
@@ -278,7 +284,7 @@ export function promptText(a) {
   const tm = e => e.time ? e.time + (e.end ? "–" + e.end : "") + " " : "";
   const src = { ics: "Outlook", admin: "Admifreeble", perso: "perso", sam: "ajouté par SAM" };
   const all = [].concat(a.ics || [], a.pub || [], a.mine || []).filter(e => (e.endDate || e.date) >= today).sort((x, y) => (x.date + (x.time || "")).localeCompare(y.date + (y.time || "")));
-  const label = e => tm(e) + e.title + (e.endDate && e.endDate > e.date ? " (jusqu’au " + day(e.endDate) + ")" : "") + (e.loc ? " (" + e.loc + ")" : "") + (e.src !== "ics" ? " [" + (TYPES[e.type] || "Info") + " · " + src[e.src] + "]" : "") + (e.note ? " — " + e.note.slice(0, 160) : "");
+  const label = e => tm(e) + e.title + (e.endDate && e.endDate > e.date ? " (jusqu’au " + day(e.endDate) + ")" : "") + (e.loc ? " (" + e.loc + ")" : "") + (e.src !== "ics" ? " [" + (TYPES[e.type] || "Info") + " · " + src[e.src] + "]" : "") + (e.note ? " — " + e.note.slice(0, 160) : "") + (e.chs && e.chs.length ? " {chapitres : " + e.chs.join(", ") + "}" : "");
   const near = all.filter(e => e.date <= soon), byDay = new Map();
   near.forEach(e => { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(label(e)); });
   const far = all.filter(e => e.date > soon && (e.src !== "ics" || KEY_RE.test(e.title))).slice(0, 120);
@@ -293,17 +299,17 @@ export function promptText(a) {
   const open = (a.tasks || []).filter(t => !t.done).sort((x, y) => ((x.due || "9999") + (x.time || "")).localeCompare((y.due || "9999") + (y.time || "")) || (y.prio || 0) - (x.prio || 0)).slice(0, 150);
   const doneN = (a.tasks || []).filter(t => t.done).length;
   L.push("\nRAPPELS DE L’ÉLÈVE (travail à faire, onglet Rappels d’Admifreeble) : " + open.length + " à faire" + (doneN ? ", " + doneN + " terminés" : "") + (open.length ? " :" : "."));
-  open.forEach(t => L.push("- " + t.title + " — " + [t.course ? "matière " + t.course : "", t.due ? "pour le " + day(t.due) + (t.time ? " " + t.time : "") + (t.due < today ? " (EN RETARD)" : "") : "sans échéance", t.prio ? "priorité " + P[t.prio] : "", t.eval ? "ÉVALUATION" : "", t.dur ? "≈ " + t.dur + " min" : "durée non estimée", t.src === "sam" ? "ajouté par SAM" : ""].filter(Boolean).join(" · ") + (t.note ? " — " + String(t.note).slice(0, 200) : "")));
+  open.forEach(t => L.push("- " + t.title + " — " + [t.course ? "matière " + t.course : "", t.due ? "pour le " + day(t.due) + (t.time ? " " + t.time : "") + (t.due < today ? " (EN RETARD)" : "") : "sans échéance", t.prio ? "priorité " + P[t.prio] : "", t.eval ? "ÉVALUATION" : "", t.dur ? "≈ " + t.dur + " min" : "durée non estimée", t.src === "sam" ? "ajouté par SAM" : ""].filter(Boolean).join(" · ") + (t.note ? " — " + String(t.note).slice(0, 200) : "") + (t.chs && t.chs.length ? " {chapitres : " + t.chs.join(", ") + "}" : "")));
   return L.join("\n");
 }
 export const AGENDA_RULE = `AJOUTER DES DATES AU CALENDRIER D’ADMIFREEBLE : quand l’élève te demande un planning de révision, te donne une date d’examen ou de rendu, ou accepte que tu l’ajoutes, mets un bloc
 \`\`\`agenda
-{"evenements":[{"date":"AAAA-MM-JJ","heure":"HH:MM","fin":"HH:MM","titre":"Révision droit · ch. 3","type":"revision","matiere":"droit","note":"Fiche + QCM du chapitre 3"}]}
+{"evenements":[{"date":"AAAA-MM-JJ","heure":"HH:MM","fin":"HH:MM","titre":"Révision Scratch · ch. 4 à 6","type":"revision","matiere":"scratch","chapitres":["scratch-4","scratch-5","scratch-6"],"note":"Fiches puis QCM des chapitres 4 à 6"}]}
 \`\`\`
-type : revision, exam, rendu, cours ou info ; matiere : début des identifiants de chapitre (eco, droit, maths…) ou vide ; heure, fin et note facultatives. L’élève voit les dates et un bouton pour les ajouter : rien n’est ajouté sans son clic. Place les révisions sur des créneaux libres (évite ses cours), étale-les jusqu’à l’examen, 40 dates au plus par bloc, et n’ajoute jamais ses cours Outlook (déjà dans le calendrier). Les dates que tu ajoutes s’affichent dans une couleur à part.
+type : revision, exam, rendu, cours ou info ; matiere : début des identifiants de chapitre (eco, droit, maths…) ou vide ; heure, fin et note facultatives. chapitres : TOUJOURS la liste des identifiants exacts du CATALOGUE pour chaque chapitre à travailler dans ce créneau, un par chapitre (« chapitres 4 à 6 » → ["scratch-4","scratch-5","scratch-6"]) ; l’élève y verra un lien vers chacun. Laisse la liste vide seulement si aucun chapitre ne correspond. L’élève voit les dates et un bouton pour les ajouter : rien n’est ajouté sans son clic. Place les révisions sur des créneaux libres (évite ses cours), étale-les jusqu’à l’examen, 40 dates au plus par bloc, et n’ajoute jamais ses cours Outlook (déjà dans le calendrier). Les dates que tu ajoutes s’affichent dans une couleur à part.
 PLANIFIER LES DEVOIRS (RAPPELS) : si l’élève te demande de planifier ses devoirs (« je veux avoir tout fini pour vendredi »), fais un rétroplanning : pars de l’échéance de chaque rappel (ou de la date qu’il te donne), découpe le travail en créneaux précis d’après la durée estimée (« 15 min : finir l’exercice 3 », « 2 × 25 min pour le dossier »), place-les sur ses créneaux libres entre ses cours, les plus urgents et prioritaires d’abord, avec une marge avant chaque échéance et les évaluations préparées sur plusieurs jours (révision espacée). Si une durée manque, estime-la et dis-le. Écris chaque créneau dans le bloc agenda avec "heure" et "fin" exactes et le titre du rappel dans "titre" (ex. "15 min · Exercice 3 maths"), et résume le plan en quelques lignes. Pour une ÉVALUATION, propose les exercices précis d’Admifreeble (QCM, flashcards, exercices corrigés des chapitres concernés, voir le CATALOGUE) dans les créneaux, et un bloc source avec "qcm": true.
 AJOUTER DES RAPPELS : si l’élève te dicte du travail à faire, propose de l’ajouter à ses rappels avec un bloc
 \`\`\`rappels
-{"rappels":[{"titre":"Exercices 4 à 7 p. 154","matiere":"maths","echeance":"AAAA-MM-JJ","heure":"","priorite":2,"evaluation":false,"duree":30,"note":""}]}
+{"rappels":[{"titre":"Exercices 4 à 7 p. 154","matiere":"maths","chapitres":["maths-2"],"echeance":"AAAA-MM-JJ","heure":"","priorite":2,"evaluation":false,"duree":30,"note":""}]}
 \`\`\`
-priorite : 0 (aucune) à 3 (haute) ; duree en minutes ; echeance, heure et note facultatives. L’élève les ajoute d’un clic.`;
+priorite : 0 (aucune) à 3 (haute) ; duree en minutes ; echeance, heure et note facultatives ; chapitres : identifiants du CATALOGUE concernés (un lien par chapitre). L’élève les ajoute d’un clic.`;
