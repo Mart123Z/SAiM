@@ -17,7 +17,7 @@ import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, deleteD
 
 /* Adresse du relais Cloudflare (voir relais-calendrier/LISEZ-MOI.txt dans le dépôt Admifreeble).
    Vide : le calendrier Outlook est désactivé, les dates perso marchent quand même. */
-export const RELAIS = "";
+export const RELAIS = "https://admifreeble-calendrier.martinziegler2007.workers.dev/";
 const ADMIN = "mat";
 export const TYPES = { exam: "Examen", rendu: "Rendu / devoir", cours: "Cours / TD", revision: "Révision", info: "Info" };
 const ICS_ID = "_ics";
