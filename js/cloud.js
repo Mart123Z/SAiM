@@ -44,6 +44,7 @@ export function initCloud(onUser) {
     admin = !!user && name === ADMIN; uidCur = user ? user.uid : null; sent.clear(); forgetPerso();
     const parent = !!user && !String(user.email || "").toLowerCase().endsWith("@" + DOMAIN);
     onUser(user ? { uid: user.uid, name, isAdmin: admin, parent, email: user.email, displayName: user.displayName } : null);
+    if (user) import("./connexion.js?v=2").then(m => m.syncProfile(user)).catch(() => {});   /* profil commun (identifiant, e-mail) */
   });
 }
 export async function login(name, pass) {

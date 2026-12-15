@@ -40,7 +40,8 @@ export async function access() {
   else {
     try {
       const s = await getDoc(doc(db, "abonnements", u.uid)), a = s.exists() ? s.data() : {};
-      v = a.plan === "ultra" && a.statut !== "expire" ? { ok: true } : { ok: false, why: "ultra" };
+      const fin = a.fin && (a.fin.toDate ? a.fin.toDate() : new Date(a.fin));   /* abonnement offert : date de fin */
+      v = a.plan === "ultra" && a.statut !== "expire" && !(fin && !isNaN(fin) && fin < new Date()) ? { ok: true } : { ok: false, why: "ultra" };
     } catch (e) { v = { ok: false, why: "ultra" }; }
   }
   accessCache = { uid: u.uid, at: Date.now(), v };

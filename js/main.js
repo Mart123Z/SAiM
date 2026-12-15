@@ -1,6 +1,6 @@
 /* SAiM : l'application (interface, conversations, clés d'API, mode conversation). */
 import { samSVG, samState, startBlinking, setSamAnims, SAM_ANIMS } from "./sam.js?v=2";
-import { createGate, SAM_ACCOUNT } from "./connexion.js?v=1";
+import { createGate, SAM_ACCOUNT } from "./connexion.js?v=2";
 import { PROVIDERS, byId, detect, identify, listModels, chat, explain, canSee, nativePdf } from "./providers.js";
 import { fromFile, dataURL, blobOf, MAX_FILES } from "./attach.js";
 import { Convs, Local, uidGen } from "./store.js";
