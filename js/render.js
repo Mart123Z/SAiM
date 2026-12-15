@@ -12,7 +12,7 @@ export const col = (c, i = 0) => {
   return k === "ink" ? "var(--ink)" : `var(--${k})`;
 };
 const colSoft = (c, i = 0) => { const v = col(c, i); return v.startsWith("var(--") && v !== "var(--ink)" ? v.replace(")", "-s)") : "var(--soft)"; };
-const SPECIAL = new Set(["source", "sources", "choix", "carte", "map", "graphique", "graph", "chart", "frise", "timeline", "schema", "schéma", "mermaid", "qcm", "quiz", "variations", "signes"]);
+const SPECIAL = new Set(["source", "sources", "choix", "carte", "map", "graphique", "graph", "chart", "frise", "timeline", "schema", "schéma", "mermaid", "qcm", "quiz", "variations", "signes", "agenda"]);
 const CALLOUTS = { definition: "Définition", theoreme: "Théorème", propriete: "Propriété", formule: "Formule", methode: "Méthode", exemple: "Exemple",
   attention: "Attention", piege: "Piège", astuce: "Astuce", retenir: "À retenir", resume: "En résumé", date: "Date clé", contexte: "Contexte" };
 
@@ -130,7 +130,7 @@ export function renderMarkdown(el, text, ctx = {}) {
     navigator.clipboard && navigator.clipboard.writeText(btn.nextElementSibling.textContent).then(() => { btn.textContent = "Copié"; setTimeout(() => btn.textContent = "Copier", 1500); });
   });
 }
-const waiting = l => ({ carte: "SAM dessine une carte…", map: "SAM dessine une carte…", graphique: "SAM trace un graphique…", graph: "SAM trace un graphique…", chart: "SAM trace un graphique…", frise: "SAM construit une frise…", timeline: "SAM construit une frise…", qcm: "SAM prépare un QCM…", quiz: "SAM prépare un QCM…", choix: "…", source: "…", sources: "…" }[l] || "SAM prépare un schéma…");
+const waiting = l => ({ agenda: "SAM prépare des dates pour ton calendrier…", carte: "SAM dessine une carte…", map: "SAM dessine une carte…", graphique: "SAM trace un graphique…", graph: "SAM trace un graphique…", chart: "SAM trace un graphique…", frise: "SAM construit une frise…", timeline: "SAM construit une frise…", qcm: "SAM prépare un QCM…", quiz: "SAM prépare un QCM…", choix: "…", source: "…", sources: "…" }[l] || "SAM prépare un schéma…");
 
 function parseJSON(t) {
   let x = String(t || "").trim();
@@ -151,6 +151,7 @@ function widget(b, ctx) {
       case "frise": case "timeline": return timelineW(parseJSON(b.text));
       case "qcm": case "quiz": return qcmW(parseJSON(b.text));
       case "variations": case "signes": return variationsW(parseJSON(b.text));
+      case "agenda": return agendaW(parseJSON(b.text));
       default: return mermaidW(b.text);
     }
   } catch (e) {
@@ -200,6 +201,40 @@ function miesegSrc(o) {
   a.querySelector(".go").innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg>';
   return a;
 }
+
+/* ---------------- Dates proposées par SAM pour le calendrier d'Admifreeble ---------------- */
+/* SAM propose, l'élève ajoute d'un clic (Ultra). Les dates ajoutées par SAM ont leur propre couleur dans le calendrier. */
+function agendaW(d) {
+  const list = (Array.isArray(d) ? d : (d && (d.evenements || d.events || d.dates)) || []).filter(e => e && /^\d{4}-\d{2}-\d{2}$/.test(String(e.date || "").trim()) && (e.titre || e.title));
+  if (!list.length) return h("div", { class: "wdg wdg-err", text: "Aucune date valable dans cette proposition." });
+  const sig = "saim-ag-" + hash(JSON.stringify(list));
+  let done = false; try { done = !!localStorage.getItem(sig); } catch (e) {}
+  const day = s => { const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }); };
+  const TY = { revision: "Révision", exam: "Examen", rendu: "Rendu", cours: "Cours", info: "Info" };
+  const msg = h("span", { class: "ag-msg", role: "status" });
+  const btn = h("button", { type: "button", class: "btn-main", text: done ? "Déjà ajouté au calendrier" : (list.length > 1 ? "Ajouter ces " + list.length + " dates au calendrier" : "Ajouter au calendrier") });
+  if (done) btn.disabled = true;
+  btn.onclick = async () => {
+    btn.disabled = true; msg.textContent = "Ajout…";
+    try {
+      const A = await import("./agenda.js?v=1");
+      const acc = await A.access();
+      if (!acc.ok) throw new Error(acc.why === "signin" ? "Connecte-toi d’abord." : "Le calendrier perso est réservé à l’abonnement Ultra.");
+      const n = await A.addEvents(list, "sam"); A.forget();
+      try { localStorage.setItem(sig, String(Date.now())); } catch (e) {}
+      btn.textContent = n > 1 ? n + " dates ajoutées ✓" : "Date ajoutée ✓";
+      msg.textContent = ""; msg.append(h("a", { href: ((window.ECOSYSTEM || {}).admifreeble || (location.pathname.includes("/admifreeble") ? "" : "../admifreeble/")) + "#calendrier", target: "_blank", rel: "noopener", text: "Voir le calendrier" }));
+    } catch (e) { btn.disabled = false; msg.textContent = (e && e.code === "permission-denied") ? "Refusé par Firebase : réservé à Ultra (ou règles pas à jour)." : (e && e.message) || "Impossible d’ajouter."; }
+  };
+  return h("div", { class: "wdg agw" },
+    h("p", { class: "agw-h" }, h("b", { text: "Proposé pour ton calendrier" }), h("small", { text: "Couleur SAM dans Admifreeble" })),
+    h("ul", {}, list.slice(0, 60).map(e => h("li", {},
+      h("span", { class: "agw-d", text: day(String(e.date).trim()) + (e.heure || e.time ? " · " + (e.heure || e.time) + (e.fin || e.end ? "–" + (e.fin || e.end) : "") : "") }),
+      h("span", { class: "agw-t" }, h("b", { text: String(e.titre || e.title).slice(0, 140) }), e.note ? h("small", { text: String(e.note).slice(0, 200) }) : null),
+      h("span", { class: "agw-y", text: TY[String(e.type || "").toLowerCase()] || "" })))),
+    h("div", { class: "agw-f" }, btn, msg));
+}
+function hash(s) { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return (x >>> 0).toString(36); }
 
 /* ---------------- Choix pour un exercice ---------------- */
 function choice(data, ctx) {

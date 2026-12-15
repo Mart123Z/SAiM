@@ -202,6 +202,7 @@ export function buildRequest(conv, opts) {
     voice ? `MODE CONVERSATION ORALE (activé) : l’élève te parle à voix haute et ta réponse est lue à voix haute. Réponds en 2 à 5 phrases naturelles, comme à l’oral, sans Markdown, sans LaTeX (dis les formules en mots), sans tableau ni bloc, sauf un bloc \`\`\`source au tout début si tu t’appuies sur un chapitre. Pour un exercice, pose la question du choix à l’oral (réponse, détail ou méthode ?).` : "",
     semesterRule(),
     persoBlock(opts.perso),
+    opts.agenda ? opts.agenda.text + (opts.agenda.ok ? "\n" + opts.agenda.rule + "\nQuand l’élève prépare un examen de son agenda : retrouve la date, les chapitres concernés (CATALOGUE), puis propose un planning de révision réaliste jusqu’à la date, en bloc agenda." : "") : "",
     "CATALOGUE DES COURS D’ADMIFREEBLE (identifiant du chapitre, titre, [nombre de questions de QCM déjà disponibles]) :\n" + catalogText(),
     "EXTRAITS DES COURS LES PLUS PROCHES DE LA QUESTION :\n" + (ex || "(aucun extrait trouvé pour cette question)")
   ].filter(Boolean).join("\n\n");

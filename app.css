@@ -497,3 +497,17 @@ kbd{font:600 11px var(--mono);background:var(--soft);border-radius:5px;padding:1
 .anim-seg button b{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--surface);font-size:12px}
 .anim-seg button[aria-pressed="true"]{background:var(--grad);color:var(--grad-ink)}
 .anim-seg button[aria-pressed="true"] b{background:rgba(255,255,255,.25);color:inherit}
+
+/* Dates proposées par SAM pour le calendrier d’Admifreeble */
+.agw{border:1px solid var(--line);border-left:4px solid var(--purple);border-radius:14px;padding:12px 14px;margin:10px 0;background:var(--purple-s)}
+.agw-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 8px}
+.agw-h small{font-size:12px;color:var(--muted)}
+.agw ul{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:320px;overflow:auto}
+.agw li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:baseline;font-size:14px;padding:6px 0;border-top:1px solid var(--line)}.agw li:first-child{border-top:0}
+.agw-d{grid-column:1/-1;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.agw-t{display:flex;flex-direction:column;min-width:0}
+.agw-t small{color:var(--muted);font-size:12.5px}
+.agw-y{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--purple)}
+.agw-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:10px}
+.agw-f .btn-main:disabled{opacity:.65;cursor:default}
+.ag-msg{font-size:13px;color:var(--muted)}

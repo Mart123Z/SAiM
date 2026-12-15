@@ -374,7 +374,7 @@ async function answer(opts = {}) {
   const ctl = new AbortController();
   S.busy = ctl; sendBtn.classList.add("busy"); setSam("think");
   const see = canSee(p, k.model, (k.models || []).find(x => x.id === k.model));
-  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name, perso, native: nativePdf(p), vision: see !== false });
+  const { system, messages } = buildRequest(conv, { eco: S.prefs.eco, voice: !!opts.voice, name: S.user.name, perso, agenda: perso.agenda, native: nativePdf(p), vision: see !== false });
   const sentAtt = messages.some(x => x.att && x.att.length);
   let raf = 0;
   const paint = () => { raf = 0; body.classList.remove("pending"); renderMarkdown(body, a.t, { cache: a._cache, choiceDone: true }); body.classList.add("cursor"); scrollDown(); };
@@ -412,6 +412,8 @@ async function readPerso() {
   const tasks = [], wait = pr => Promise.race([pr, new Promise((_, no) => setTimeout(() => no(new Error("délai")), 5000))]);
   if (S.prefs.useMieseg) tasks.push(wait(cloud.readMieseg()).then(v => { p.mieseg = v || []; }, () => { p.mieseg = null; }));
   if (S.prefs.useAdmi) tasks.push(wait(cloud.readAdmi()).then(v => { p.admi = v || {}; }, () => { p.admi = null; }));
+  /* Agenda (Ultra) : cours Outlook, dates Admifreeble, dates perso et dates ajoutées par SAM */
+  tasks.push(wait(import("./agenda.js?v=1").then(async A => { const v = await A.loadAll(); p.agenda = { ok: !!v.ok, text: A.promptText(v), rule: A.AGENDA_RULE }; })).catch(() => {}));
   await Promise.all(tasks);
   // Objectif choisi dans Mieseg : même origine (mart123z.github.io), donc même localStorage sur cet appareil.
   let t = NaN; try { t = parseFloat(String(localStorage.getItem("objectif") || "").replace(",", ".")); } catch (e) {}
