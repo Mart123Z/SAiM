@@ -651,7 +651,7 @@ function semPicker() {
   const count = KB.catalog ? KB.countBySem() : null;
   SEMESTERS.forEach(n => {
     const soon = count && !count[n];
-    box.append(el("label", { title: soon ? "Semestre " + n + " : pas encore de cours sur Admifreeble" : "Semestre " + n },
+    box.append(el("label", { title: soon ? "Semestre " + n + " : pas encore de cours sur Admifreeble" : "Semestre " + n + (count && !KB.hasContent(n) ? " : matières listées, fiches à venir" : "") },
       el("input", { type: "checkbox", value: n, checked: S.prefs.sems.includes(n), onchange: e => setSem(n, e.target) }),
       "S" + n, soon ? el("small", { text: "bientôt" }) : null));
   });
@@ -664,9 +664,9 @@ function setSem(n, box) {
   S.prefs.sems = list.sort((a, b) => a - b);
   Local.setPrefs(S.user.uid, S.prefs); KB.setSems(S.prefs.sems);
   $$(".sems input").forEach(i => { i.checked = S.prefs.sems.includes(+i.value); });   // garde les deux sélecteurs d'accord
-  const empty = !KB.courses().length && KB.catalog;
-  toast(empty ? "Pas encore de cours pour " + S.prefs.sems.map(x => "S" + x).join(", ") + " : SAM t’aidera sans les fiches."
-    : "SAM révise " + S.prefs.sems.map(x => "S" + x).join(" + "));
+  const empty = KB.catalog && !S.prefs.sems.some(KB.hasContent), wait = KB.catalog && !empty ? S.prefs.sems.filter(x => !KB.hasContent(x)) : [];
+  toast(empty ? "Fiches du " + S.prefs.sems.map(x => "S" + x).join(", ") + " à venir : SAM t’aidera sans elles en attendant."
+    : "SAM révise " + S.prefs.sems.map(x => "S" + x).join(" + ") + (wait.length ? " (fiches du " + wait.map(x => "S" + x).join(", ") + " à venir)" : ""));
   if ($("#kb-search").value.trim()) $("#kb-search").dispatchEvent(new Event("input"));
 }
 function renderSems() { const box = $("#pref-sems"); box.replaceWith(Object.assign(semPicker(), { id: "pref-sems" })); }

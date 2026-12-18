@@ -15,12 +15,13 @@ const isGraded = g => g && g.value !== null && g.value !== undefined;
 /* Mêmes calculs que Mieseg (moyenne pondérée par les pourcentages, note nécessaire sur le reste). */
 function miesegText(subjects, target) {
   if (!subjects.length) return "L’élève n’a encore aucune matière dans Mieseg.";
-  let sum = 0, cr = 0;
+  const tot = {};   // moyenne générale par semestre, comme dans Mieseg
   const lines = subjects.map(s => {
+    const T = tot[s.sem || 1] = tot[s.sem || 1] || { sum: 0, cr: 0 };
     const gs = s.grades || [], graded = gs.filter(isGraded);
     const w = graded.reduce((a, g) => a + g.weight, 0), pts = graded.reduce((a, g) => a + g.value * g.weight, 0);
     const avg = w > 0 ? pts / w : null;
-    if (avg != null && s.credits > 0) { sum += avg * s.credits; cr += s.credits; }
+    if (avg != null && s.credits > 0) { T.sum += avg * s.credits; T.cr += s.credits; }
     const notes = gs.map(g => `${g.label || "Évaluation"} : ${isGraded(g) ? nf(g.value) + "/20" : "à venir"} (${nf(g.weight)} %${g.date ? ", " + g.date : ""})`).join(" ; ");
     let need = "";
     if (w > 0 && w < 100) {
@@ -28,9 +29,9 @@ function miesegText(subjects, target) {
       need = n <= 0 ? ` Objectif ${nf(target)}/20 déjà assuré.` : n > 20 ? ` Objectif ${nf(target)}/20 hors d’atteinte (il faudrait ${nf(n)}/20).`
         : ` Pour finir à ${nf(target)}/20 : il faut ${nf(n)}/20 en moyenne sur les ${nf(100 - w)} % restants.`;
     }
-    return `- ${s.name} (${nf(s.credits)} ECTS) : ${avg != null ? "moyenne actuelle " + nf(avg) + "/20 sur " + nf(w) + " % noté" : "pas encore de note"}.${need}${notes ? " Détail : " + notes + "." : ""}`;
+    return `- [S${s.sem || 1}] ${s.name} (${nf(s.credits)} ECTS) : ${avg != null ? "moyenne actuelle " + nf(avg) + "/20 sur " + nf(w) + " % noté" : "pas encore de note"}.${need}${notes ? " Détail : " + notes + "." : ""}`;
   });
-  return `Objectif choisi dans Mieseg : ${nf(target)}/20. Moyenne générale actuelle (pondérée par les crédits) : ${cr ? nf(sum / cr) + "/20" : "pas encore calculable"}.\n` + lines.join("\n") +
+  return `Objectif choisi dans Mieseg : ${nf(target)}/20. Moyenne générale actuelle, par semestre (pondérée par les crédits) : ${Object.keys(tot).sort().map(n => "S" + n + " : " + (tot[n].cr ? nf(tot[n].sum / tot[n].cr) + "/20" : "pas encore calculable")).join(" ; ")}.\n` + lines.join("\n") +
     `\nCalcul : moyenne = Σ(note × %) / Σ(% noté) ; note nécessaire sur le reste = (objectif × 100 − Σ(note × %)) / (100 − % noté). Si l’élève vise un autre objectif, refais ce calcul.`;
 }
 
@@ -123,16 +124,16 @@ function catalogText() {
       const nq = (ch.qcm || []).reduce((a, x) => a + x.n, 0);
       return ch.id + " " + ch.title + (ch.title_fr ? " / " + ch.title_fr : "") + (nq ? " [QCM " + nq + "]" : "");
     });
-    return "# " + c.name + " (" + c.short + ", S" + (c.sem || 1) + ")\n" + lines.join("\n");
+    return "# " + c.name + " (" + c.short + ", S" + (c.sem || 1) + ")\n" + (lines.length ? lines.join("\n") : "(matière listée, chapitres à venir : aucun extrait disponible)");
   }).join("\n");
   return catText;
 }
 
 const semLabel = () => { const s = KB.sems; return (s.length > 1 ? "des semestres " : "du semestre ") + s.map(n => "S" + n).join(", "); };
 function semesterRule() {
-  const all = KB.catalog ? KB.catalog.courses : [], avail = KB.sems.filter(n => all.some(c => (c.sem || 1) === n)), missing = KB.sems.filter(n => !avail.includes(n));
+  const avail = KB.sems.filter(KB.hasContent), missing = KB.sems.filter(n => !avail.includes(n));
   return `SEMESTRES CHOISIS PAR L’ÉLÈVE : ${KB.sems.map(n => "S" + n).join(", ")}. Le catalogue et les extraits ci-dessous ne contiennent que les cours ${semLabel()} : appuie-toi uniquement sur eux et ne cite pas de chapitre d’un autre semestre.` +
-    (missing.length ? ` Il n’y a pas encore de cours sur Admifreeble pour ${missing.map(n => "S" + n).join(", ")} : si l’élève demande une notion de ce semestre, dis-le simplement et aide-le quand même avec tes connaissances générales, sans inventer de lien ni de chapitre.` : "");
+    (missing.length ? ` Il n’y a pas encore de fiches sur Admifreeble pour ${missing.map(n => "S" + n).join(", ")} : si l’élève demande une notion de ce semestre, dis-le simplement et aide-le quand même avec tes connaissances générales, sans inventer de lien ni de chapitre.` : "");
 }
 
 /* Chapitres déjà cités dans la conversation : favorisés dans la recherche. */

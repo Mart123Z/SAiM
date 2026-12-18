@@ -25,7 +25,9 @@ const OUT = path.resolve(process.argv[3] || path.join(__dirname, "..", "data"));
 const COLORS = {
   droit: "#A3172C", eco: "#0E5E78", conso: "#2D6A4F", maths: "#5B3FA0", business: "#A8501A",
   excel: "#1D6B40", global: "#8A6514", lv1: "#1F6F8B", efb: "#3B5BA9", scratch: "#B8641A",
-  aptb: "#9C2A6E", grand: "#3A4A6B"
+  aptb: "#9C2A6E", grand: "#3A4A6B",
+  // Semestre 2
+  projman: "#B4491B", compta: "#0B6E66", stats: "#1D5FA8", fakestats: "#7A5A00", algo: "#6B4226", web: "#4A5568", solid: "#4F7A1C", crea: "#C2256B", divers: "#7B2D8E", socio: "#96560C", lv2: "#A8323E"
 };
 
 /* Tout ce qui pourrait identifier le créateur ou l'infrastructure est retiré du texte. */

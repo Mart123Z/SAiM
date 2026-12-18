@@ -30,6 +30,8 @@ export const KB = {
   setSems(list) { const s = (list || []).map(Number).filter(n => SEMESTERS.includes(n)); sems = new Set(s.length ? s : [1]); },
   courses() { return catalog ? catalog.courses.filter(c => inSems(c.id)) : []; },
   countBySem() { const m = {}; (catalog ? catalog.courses : []).forEach(c => { const k = c.sem || 1; m[k] = (m[k] || 0) + 1; }); return m; },
+  /* Semestres qui ont déjà des fiches (une matière peut être listée avant l'arrivée de ses chapitres). */
+  hasContent: n => !!catalog && catalog.courses.some(c => (c.sem || 1) === n && c.n),
   load() {
     if (ready) return ready;
     ready = (async () => {

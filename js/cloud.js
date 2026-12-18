@@ -85,7 +85,7 @@ export async function readMieseg() {
   if (!uidCur) return null;
   const c = cache.mieseg; if (c && c.uid === uidCur && Date.now() - c.at < FRESH) return c.v;
   const qs = await getDocs(collection(fdb, "mieseg", uidCur, "subjects"));
-  const v = qs.docs.map(d => { const x = d.data(); return { name: x.name, credits: x.credits, position: x.position || 0, grades: x.grades || [] }; })
+  const v = qs.docs.map(d => { const x = d.data(); return { name: x.name, credits: x.credits, position: x.position || 0, sem: Math.floor((x.position || 0) / 1000) + 1, grades: x.grades || [] }; })   /* Mieseg : S1 = positions 0 à 999, S2 = 1000 à 1999… */
     .sort((a, b) => a.position - b.position);
   cache.mieseg = { uid: uidCur, at: Date.now(), v };
   return v;
