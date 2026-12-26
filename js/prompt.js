@@ -1,5 +1,5 @@
 /* Consignes de SAM (le « calibrage ») et contexte envoyé à l'IA à chaque question. */
-import { KB } from "./kb.js";
+import { KB, tokens } from "./kb.js";
 
 const ECO = `L’ÉCOSYSTÈME (un seul compte pour Admifreeble, Scrollib, Mieseg et SAiM) :
 - Admifreeble : le site de révision. Les cours y sont rangés par semestre, matière et chapitre ; chaque chapitre a une synthèse (le cours complet), une fiche de révision, des flashcards, des QCM (séries + QCM final), parfois des exercices corrigés, des évaluations ou des examens blancs, des PDF à télécharger, des post-its et le surlignage ; la progression est enregistrée sur le compte.
@@ -51,6 +51,25 @@ function admiText(d) {
   return (st ? "Statuts des chapitres :\n" + st : "Aucun statut de chapitre.") + "\n" + (notes ? "Post-it de l’élève :\n" + notes : "Aucun post-it.");
 }
 
+/* Pourcentages et infos pratiques des matières (Mieseg) : communs à tous les élèves, donc toujours disponibles.
+   En mode économe, le détail n'est envoyé que pour les matières citées, ou si la question porte sur les examens. */
+const EXAM = /exam|partiel|\bnot(e|es|é|ée|ation)\b|coef|pourcent|barème|bareme|rattrapage|midterm|grade|quiz|évalu|evalu|rendu|rendre|retard|absen|calculatrice|formulaire/i;
+function infosBlock(q, eco) {
+  const list = KB.infos();
+  if (!list.length) return "";
+  const qt = new Set(tokens(q)), named = i => tokens(i.name).some(w => w.length > 3 && qt.has(w));
+  const some = list.some(named), full = i => !eco || (some ? named(i) : EXAM.test(q));
+  return "MODALITÉS D’ÉVALUATION PAR MATIÈRE (Mieseg ; infos communes à tous les élèves, pas les notes de l’élève) :\n" + list.map(i => {
+    const ev = i.evals.map(([n, p]) => `${n} ${nf(p)} %`).join(" ; ");
+    let t = `- [S${i.sem}] ${i.name} : ${ev || "pourcentages pas encore connus"}.`;
+    if (!full(i)) return t;
+    if (i.note) t += ` Source des pourcentages : ${i.note}.`;
+    (i.blocs || []).forEach(([b, l]) => { t += `\n  ${b} : ${l.join(" ")}`; });
+    if (i.confirmer) t += `\n  À confirmer : ${i.confirmer}`;
+    return t;
+  }).join("\n") + "\nPour une question sur les examens, les pourcentages ou les règles de rendu, appuie-toi sur ce bloc et signale ce qui est supposé ou à confirmer. Si une matière ou un détail n’y figure pas, dis que l’info n’est pas encore connue, sans l’inventer. Quand tu utilises ce bloc, mets dans le bloc ```source l’entrée {\"mieseg\":true,\"infos\":true,\"matiere\":\"nom de la matière\"}.";
+}
+
 function persoBlock(p) {
   if (!p) return "";
   const parts = [];
@@ -58,7 +77,7 @@ function persoBlock(p) {
   else parts.push("NOTES MIESEG : l’élève n’a pas autorisé SAM à les lire. S’il te demande ses notes, sa moyenne ou la note qu’il lui faut, explique qu’il peut l’activer dans Réglages › Préférences › « Mes notes Mieseg », ou qu’il peut te donner ses notes.");
   if (p.admi !== undefined) parts.push(p.admi ? "PROGRESSION DE L’ÉLÈVE DANS ADMIFREEBLE (lecture seule) :\n" + admiText(p.admi) : "PROGRESSION ADMIFREEBLE : l’accès est autorisé mais elle n’a pas pu être lue.");
   else parts.push("PROGRESSION ADMIFREEBLE (statuts des chapitres, post-it) : non autorisée par l’élève ; activable dans Réglages › Préférences › « Ma progression Admifreeble ». Les cours eux-mêmes restent toujours disponibles.");
-  if (p.mieseg !== undefined || p.admi !== undefined) parts.push("Utilise ces données personnelles quand elles aident (préparer un examen, savoir quoi réviser, fixer un objectif), sans les réciter si on ne te les demande pas. Pour un examen proche, tu peux combiner : modalités et contenu tirés des cours d’Admifreeble, note actuelle et note nécessaire tirées de Mieseg, puis un petit plan de révision (schéma ou tableau). Ne mentionne jamais ces données dans un autre contexte que la conversation avec cet élève.");
+  if (p.mieseg !== undefined || p.admi !== undefined) parts.push("Utilise ces données personnelles quand elles aident (préparer un examen, savoir quoi réviser, fixer un objectif), sans les réciter si on ne te les demande pas. Pour un examen proche, tu peux combiner : contenu tiré des cours d’Admifreeble, modalités tirées du bloc MODALITÉS D’ÉVALUATION, note actuelle et note nécessaire tirées de Mieseg, puis un petit plan de révision (schéma ou tableau). Ne mentionne jamais ces données dans un autre contexte que la conversation avec cet élève.");
   return parts.join("\n\n");
 }
 
@@ -202,6 +221,7 @@ export function buildRequest(conv, opts) {
     ECO, RULES, TOOLS,
     voice ? `MODE CONVERSATION ORALE (activé) : l’élève te parle à voix haute et ta réponse est lue à voix haute. Réponds en 2 à 5 phrases naturelles, comme à l’oral, sans Markdown, sans LaTeX (dis les formules en mots), sans tableau ni bloc, sauf un bloc \`\`\`source au tout début si tu t’appuies sur un chapitre. Pour un exercice, pose la question du choix à l’oral (réponse, détail ou méthode ?).` : "",
     semesterRule(),
+    infosBlock(q, eco),
     persoBlock(opts.perso),
     opts.agenda ? opts.agenda.text + (opts.agenda.ok ? "\n" + opts.agenda.rule + "\nQuand l’élève prépare un examen de son agenda : retrouve la date, les chapitres concernés (CATALOGUE), puis propose un planning de révision réaliste jusqu’à la date, en bloc agenda." : "") : "",
     "CATALOGUE DES COURS D’ADMIFREEBLE (identifiant du chapitre, titre, [nombre de questions de QCM déjà disponibles]) :\n" + catalogText(),

@@ -29,6 +29,8 @@ export const KB = {
   get sems() { return [...sems].sort((a, b) => a - b); },
   setSems(list) { const s = (list || []).map(Number).filter(n => SEMESTERS.includes(n)); sems = new Set(s.length ? s : [1]); },
   courses() { return catalog ? catalog.courses.filter(c => inSems(c.id)) : []; },
+  /* Mieseg : pourcentages et infos pratiques, communs à tous les élèves (aucune note personnelle). */
+  infos() { return ((catalog && catalog.infos) || []).filter(i => sems.has(i.sem || 1)); },
   countBySem() { const m = {}; (catalog ? catalog.courses : []).forEach(c => { const k = c.sem || 1; m[k] = (m[k] || 0) + 1; }); return m; },
   /* Semestres qui ont déjà des fiches (une matière peut être listée avant l'arrivée de ses chapitres). */
   hasContent: n => !!catalog && catalog.courses.some(c => (c.sem || 1) === n && c.n),

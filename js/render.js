@@ -169,7 +169,7 @@ function sources(data) {
   const seen = new Set();
   list.forEach(o => {
     if (typeof o === "string") o = /^mieseg$/i.test(o.trim()) ? { mieseg: true } : { ch: o };
-    if (o && (o.mieseg || /^mieseg$/i.test(String(o.ch || o.id || "")))) { if (!seen.has("mieseg")) { seen.add("mieseg"); wrap.append(miesegSrc(o)); } return; }
+    if (o && (o.mieseg || /^mieseg$/i.test(String(o.ch || o.id || "")))) { const k = o.infos ? "mieseg-infos" : "mieseg"; if (!seen.has(k)) { seen.add(k); wrap.append(miesegSrc(o)); } return; }
     const id = String(o.ch || o.chapitre || o.id || "").trim();
     const info = KB.chapter(id); if (!info) return;
     const key = id + (o.qcm ? "q" : ""); if (seen.has(key)) return; seen.add(key);
@@ -195,9 +195,9 @@ function miesegSrc(o) {
   const a = h("a", { class: "src mieseg", href: (window.ECOSYSTEM || {}).mieseg || "#", target: "_blank", rel: "noopener", title: "Ouvrir dans Mieseg" },
     h("span", { class: "bar" }),
     h("span", { class: "t" },
-      h("small", { text: "Mieseg · Tes notes" }),
-      h("b", { text: mat || "Voir mes moyennes" }),
-      h("em", { text: mat ? "Notes, moyenne et objectif dans Mieseg" : "Notes, moyennes et objectif" })),
+      h("small", { text: o.infos ? "Mieseg · Infos pratiques" : "Mieseg · Tes notes" }),
+      h("b", { text: mat || (o.infos ? "Évaluations par matière" : "Voir mes moyennes") }),
+      h("em", { text: o.infos ? "Pourcentages, examens et règles de rendu" : mat ? "Notes, moyenne et objectif dans Mieseg" : "Notes, moyennes et objectif" })),
     h("span", { class: "go" }));
   a.querySelector(".go").innerHTML = '<svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg>';
   return a;

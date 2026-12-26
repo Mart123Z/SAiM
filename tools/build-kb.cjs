@@ -11,16 +11,23 @@
  * Admifreeble n'est jamais modifié. Rien de confidentiel n'est gardé (adresses e-mail,
  * liens vers le dépôt, comptes) : voir scrub().
  *
- * Utilisation :  node tools/build-kb.cjs [chemin/vers/admifreeble] [dossier de sortie]
- *   par défaut :  ../admifreeble          data
+ * Mieseg : les informations communes à une matière (pourcentages des évaluations de templates.js,
+ * « Infos pratiques » de infos-notes.js) sont ajoutées à catalog.json, champ « infos ». Ce sont des fichiers
+ * publics du site : aucune note ni appréciation d'élève n'y figure, et rien n'est lu dans Firebase.
+ *
+ * Utilisation :  node tools/build-kb.cjs [chemin/vers/admifreeble] [dossier de sortie] [chemin/vers/moyennes-ieseg]
+ *   par défaut :  ../admifreeble          data                ../moyennes-ieseg
  *   CHROME_PATH=/chemin/vers/chrome  pour utiliser un Chrome déjà installé.
  */
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 const { chromium } = require("playwright");
 
 const ADMI = path.resolve(process.argv[2] || path.join(__dirname, "..", "..", "admifreeble"));
 const OUT = path.resolve(process.argv[3] || path.join(__dirname, "..", "data"));
+
+const MIESEG = path.resolve(process.argv[4] || path.join(__dirname, "..", "..", "moyennes-ieseg"));
 
 const COLORS = {
   droit: "#A3172C", eco: "#0E5E78", conso: "#2D6A4F", maths: "#5B3FA0", business: "#A8501A",
@@ -38,6 +45,25 @@ function scrub(s) {
     .replace(/https?:\/\/[\w.-]*firebase[\w.-]*\S*/gi, "")
     .replace(/\bMart123Z\b/gi, "")
     .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/* Infos communes de Mieseg, par matière : { code, name, sem, ects, evals: [[nom, %]], note, source, confirmer, blocs: [[titre, [phrases]]] } */
+function readInfos() {
+  const box = { window: {} };
+  vm.createContext(box);
+  for (const f of ["templates.js", "infos-notes.js"]) vm.runInContext(fs.readFileSync(path.join(MIESEG, f), "utf8"), box, { filename: f, timeout: 5000 });
+  const notes = box.window.INFOS_NOTES || {}, out = [];
+  const phrase = p => typeof p === "string" ? scrub(p)
+    : p && Array.isArray(p.bareme) ? "Grille de notation : " + p.bareme.map(([c, n]) => scrub(c) + " (" + n + " points)").join(" ; ") : "";
+  for (const t of box.window.SEMESTER_TEMPLATES || []) for (const s of t.subjects || []) {
+    const n = notes[s.code], evals = (s.evals || []).map(e => [scrub(e[0]), e[1]]);
+    if (!evals.length && !n) continue;
+    out.push(Object.assign({ code: s.code || "", name: scrub(s.name), sem: t.sem || 1, ects: s.ects, evals, note: scrub(s.source) },
+      n ? { source: scrub(n.source), blocs: (n.blocs || []).map(([b, l]) => [scrub(b), l.map(phrase).filter(Boolean)]) } : {},
+      n && n.confirmer ? { confirmer: scrub(n.confirmer) } : {}));
+  }
+  if (!out.length) throw new Error("aucune matière trouvée");
+  return out;
 }
 
 (async () => {
@@ -170,7 +196,14 @@ function scrub(s) {
   };
   fs.mkdirSync(OUT, { recursive: true });
   for (const f of fs.readdirSync(OUT)) if (/^kb-.*\.json$/.test(f)) fs.unlinkSync(path.join(OUT, f));
-  const catalog = { courses: [] };
+  /* Mieseg illisible : on garde les infos de la dernière mise à jour, les cours sont mis à jour quand même. */
+  let infos = [];
+  try { infos = readInfos(); }
+  catch (e) {
+    console.log("::warning::Infos pratiques de Mieseg non lues, version précédente gardée : " + e.message);
+    try { infos = JSON.parse(fs.readFileSync(path.join(OUT, "catalog.json"), "utf8")).infos || []; } catch (_) {}
+  }
+  const catalog = { courses: [], infos };
   const summary = [];
   for (const c of raw) {
     const chunks = [];
@@ -194,5 +227,6 @@ function scrub(s) {
   }
   fs.writeFileSync(path.join(OUT, "catalog.json"), JSON.stringify(catalog));
   console.log(summary.join("\n"));
+  console.log("Mieseg : " + infos.length + " matières avec pourcentages, " + infos.filter(i => i.blocs).length + " avec infos pratiques");
   if (errors.length) console.log("Avertissements de la page (" + errors.length + ") : " + errors.slice(0, 3).join(" | "));
 })().catch(e => { console.error(e); process.exit(1); });

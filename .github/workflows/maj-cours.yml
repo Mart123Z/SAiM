@@ -1,6 +1,7 @@
 # Met à jour la base de connaissances de SAM à partir d'Admifreeble, tout seul.
 # - toutes les 6 heures, et à la demande (onglet Actions > « Mettre à jour les cours » > Run workflow) ;
 # - lit le dépôt Mart123Z/admifreeble (sans jamais le modifier) et régénère data/ ;
+# - lit aussi, dans Mart123Z/moyennes-ieseg, les pourcentages et les « Infos pratiques » des matières (jamais les notes des élèves) ;
 # - recopie aussi regles-firestore.txt d'Admifreeble s'il contient déjà le bloc SAiM ;
 # - ne fait un commit que si le contenu a changé.
 name: Mettre à jour les cours
@@ -31,6 +32,14 @@ jobs:
           path: admifreeble
           persist-credentials: false
 
+      - name: Mieseg (lecture seule)
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: Mart123Z/moyennes-ieseg
+          path: mieseg
+          persist-credentials: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -41,7 +50,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Extraire les cours
-        run: node tools/build-kb.cjs admifreeble data
+        run: node tools/build-kb.cjs admifreeble data mieseg
 
       - name: Mêmes règles Firestore qu'Admifreeble
         run: |
@@ -53,10 +62,10 @@ jobs:
 
       - name: Enregistrer si quelque chose a changé
         run: |
-          rm -rf admifreeble
+          rm -rf admifreeble mieseg
           git add data regles-firestore.txt
-          if git diff --cached --quiet; then echo "Rien de nouveau dans Admifreeble"; exit 0; fi
+          if git diff --cached --quiet; then echo "Rien de nouveau dans Admifreeble et Mieseg"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Mise à jour depuis Admifreeble (cours, règles Firestore)"
+          git commit -m "Mise à jour depuis Admifreeble et Mieseg (cours, infos pratiques, règles Firestore)"
           git push
